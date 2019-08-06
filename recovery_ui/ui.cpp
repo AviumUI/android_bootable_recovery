@@ -245,6 +245,26 @@ bool RecoveryUI::Init(const std::string& /* locale */) {
   return true;
 }
 
+void RecoveryUI::CalibrateTouch(int fd) {
+  struct input_absinfo info;
+  static bool calibrated = false;
+
+  if (calibrated) return;
+
+  memset(&info, 0, sizeof(info));
+  if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &info) == 0) {
+    touch_min_.x(info.minimum);
+    touch_max_.x(info.maximum);
+  }
+  memset(&info, 0, sizeof(info));
+  if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &info) == 0) {
+    touch_min_.y(info.minimum);
+    touch_max_.y(info.maximum);
+  }
+
+  calibrated = true;
+}
+
 void RecoveryUI::OnTouchPress() {
   touch_start_ = touch_track_ = touch_pos_;
 }
@@ -368,6 +388,7 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
   }
 
   if (touch_screen_allowed_ && ev.type == EV_ABS) {
+    CalibrateTouch(fd);
     if (ev.code == ABS_MT_SLOT) {
       touch_slot_ = ev.value;
     }
@@ -375,25 +396,37 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
     if (touch_slot_ > 0) return 0;
 
     switch (ev.code) {
-      case ABS_MT_POSITION_X:
+      case ABS_MT_POSITION_X: {
         touch_finger_down_ = true;
         touch_saw_x_ = true;
-        touch_pos_.x(ev.value);
+        int range_x = touch_max_.x() - touch_min_.x();
+        if (range_x > 0) {
+          touch_pos_.x(static_cast<int64_t>(ev.value - touch_min_.x()) * gr_fb_width() / range_x);
+        } else {
+          touch_pos_.x(ev.value);
+        }
         if (touch_reported_ && touch_saw_y_) {
           OnTouchTrack();
           touch_saw_x_ = touch_saw_y_ = false;
         }
         break;
+      }
 
-      case ABS_MT_POSITION_Y:
+      case ABS_MT_POSITION_Y: {
         touch_finger_down_ = true;
         touch_saw_y_ = true;
-        touch_pos_.y(ev.value);
+        int range_y = touch_max_.y() - touch_min_.y();
+        if (range_y > 0) {
+          touch_pos_.y(static_cast<int64_t>(ev.value - touch_min_.y()) * gr_fb_height() / range_y);
+        } else {
+          touch_pos_.y(ev.value);
+        }
         if (touch_reported_ && touch_saw_x_) {
           OnTouchTrack();
           touch_saw_x_ = touch_saw_y_ = false;
         }
         break;
+      }
 
       case ABS_MT_TRACKING_ID:
         // Protocol B: -1 marks lifting the contact.
