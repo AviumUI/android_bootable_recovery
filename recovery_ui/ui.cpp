@@ -271,7 +271,7 @@ void RecoveryUI::OnTouchPress() {
 }
 
 void RecoveryUI::OnTouchTrack() {
-  if (touch_pos_.y() <= gr_fb_height()) {
+  if (touch_pos_.y() <= gr_fb_height_real()) {
     while (abs(touch_pos_.y() - touch_track_.y()) >= MenuItemHeight()) {
       int dy = touch_pos_.y() - touch_track_.y();
       int key = (dy < 0) ? KEY_SCROLLDOWN : KEY_SCROLLUP;
@@ -291,7 +291,7 @@ void RecoveryUI::OnTouchRelease() {
   }
 
   // Check vkeys.  Only report if touch both starts and ends in the vkey.
-  if (touch_start_.y() > gr_fb_height() && touch_pos_.y() > gr_fb_height()) {
+  if (touch_start_.y() > gr_fb_height_real() && touch_pos_.y() > gr_fb_height_real()) {
     for (const auto& vk : virtual_keys_) {
       if (vk.inside(touch_start_) && vk.inside(touch_pos_)) {
         ProcessKey(vk.keycode, 1);  // press key
@@ -402,7 +402,8 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
         touch_saw_x_ = true;
         int range_x = touch_max_.x() - touch_min_.x();
         if (range_x > 0) {
-          touch_pos_.x(static_cast<int64_t>(ev.value - touch_min_.x()) * gr_fb_width() / range_x);
+          touch_pos_.x(static_cast<int64_t>(ev.value - touch_min_.x()) * gr_fb_width_real() /
+                       range_x);
         } else {
           touch_pos_.x(ev.value);
         }
@@ -418,7 +419,8 @@ int RecoveryUI::OnInputEvent(int fd, uint32_t epevents) {
         touch_saw_y_ = true;
         int range_y = touch_max_.y() - touch_min_.y();
         if (range_y > 0) {
-          touch_pos_.y(static_cast<int64_t>(ev.value - touch_min_.y()) * gr_fb_height() / range_y);
+          touch_pos_.y(static_cast<int64_t>(ev.value - touch_min_.y()) * gr_fb_height_real() /
+                       range_y);
         } else {
           touch_pos_.y(ev.value);
         }
