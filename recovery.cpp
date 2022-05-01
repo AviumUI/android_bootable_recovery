@@ -224,7 +224,7 @@ std::string get_chosen_slot(Device* device) {
 
 int set_slot(Device* device) {
   std::string slot = get_chosen_slot(device);
-  if (slot.empty()) {
+  if (slot != "A" && slot != "B") {
     return 0;
   }
   CommandResult ret{ false, "" };
@@ -239,7 +239,7 @@ int set_slot(Device* device) {
       device->GetUI()->Print("Switched slot to %s.\n", slot.c_str());
       device->GoHome();
     } else {
-      device->GetUI()->Print("Error changing bootloader boot slot to %s", slot.c_str());
+      device->GetUI()->Print("Error changing bootloader boot slot to %s.\n", slot.c_str());
     }
   }
   return ret.success ? 0 : 1;
