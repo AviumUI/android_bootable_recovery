@@ -25,9 +25,11 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <android-base/logging.h>
@@ -38,6 +40,8 @@
 #include "fuse_sideload.h"
 #include "install/install.h"
 #include "recovery_utils/roots.h"
+
+namespace fs = std::filesystem;
 
 using android::volmgr::VolumeInfo;
 using android::volmgr::VolumeManager;
@@ -58,8 +62,7 @@ static void SetSdcardUpdateBootloaderMessage() {
 
 // Returns the selected filename, or an empty string.
 std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI* ui) {
-  std::unique_ptr<DIR, decltype(&closedir)> d(opendir(path.c_str()), closedir);
-  if (!d) {
+  if (access(path.c_str(), R_OK | X_OK)) {
     PLOG(ERROR) << "error opening " << path;
     return "";
   }
@@ -67,18 +70,38 @@ std::string BrowseDirectory(const std::string& path, Device* device, RecoveryUI*
   std::vector<std::string> dirs;
   std::vector<std::string> entries{ "../" };  // "../" is always the first entry.
 
-  dirent* de;
-  while ((de = readdir(d.get())) != nullptr) {
-    std::string name(de->d_name);
+  std::error_code ec;
+  fs::directory_iterator it(path, fs::directory_options::skip_permission_denied, ec);
+  if (ec) {
+    LOG(ERROR) << "error opening " << path << ": " << ec.message();
+    return "";
+  }
 
-    if (de->d_type == DT_DIR) {
-      // Skip "." and ".." entries.
-      if (name == "." || name == "..") continue;
+  for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+    const auto& entry = *it;
+    std::string name = entry.path().filename().string();
+
+    // Skip "." and ".." entries.
+    if (name == "." || name == "..") continue;
+
+    std::error_code entry_ec;
+    bool is_dir = entry.is_directory(entry_ec);
+    if (entry_ec) continue;
+
+    if (is_dir) {
       dirs.push_back(name + "/");
-    } else if (de->d_type == DT_REG && (android::base::EndsWithIgnoreCase(name, ".zip") ||
-                                        android::base::EndsWithIgnoreCase(name, ".map"))) {
-      entries.push_back(name);
+    } else {
+      bool is_reg = entry.is_regular_file(entry_ec);
+      if (!entry_ec && is_reg) {
+        if (android::base::EndsWithIgnoreCase(name, ".zip") ||
+            android::base::EndsWithIgnoreCase(name, ".map")) {
+          entries.push_back(name);
+        }
+      }
     }
+  }
+  if (ec) {
+    LOG(WARNING) << "error iterating " << path << ": " << ec.message();
   }
 
   std::sort(dirs.begin(), dirs.end());
