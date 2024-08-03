@@ -47,6 +47,7 @@
 #include "bootloader_message/bootloader_message.h"
 #include "install/adb_install.h"
 #include "install/fuse_install.h"
+#include "install/virtiofs_install.h"
 #include "install/install.h"
 #include "install/snapshot_utils.h"
 #include "install/wipe_data.h"
@@ -244,13 +245,22 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
   std::vector<std::string> items;
 
   const int item_sideload = 0;
+  const int item_virtiofs = 1;
+  unsigned int non_storage_items;
   std::vector<VolumeInfo> volumes;
 
   InstallResult status = INSTALL_NONE;
 
   for (;;) {
+    non_storage_items = 1; // ADB sideload, at least
+
     items.clear();
     items.push_back("Apply from ADB");
+
+    if (InitializeVirtiofs()) {
+      non_storage_items++;
+      items.push_back("Choose from virtiofs");
+    }
     VolumeManager::Instance()->getVolumeInfo(volumes);
     for (auto vol = volumes.begin(); vol != volumes.end(); /* empty */) {
       if (!vol->mMountable) {
@@ -281,8 +291,11 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
 
     if (chosen == item_sideload || chosen == Device::kDoSideload) {
       status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
-    } else if (chosen >= 1 && static_cast<size_t>(chosen - 1) < volumes.size()) {
-      status = ApplyFromStorage(device, volumes[chosen - 1]);
+    } else if (chosen == item_virtiofs && InitializeVirtiofs()) {
+      status = ApplyFromVirtiofs(device);
+    } else if (static_cast<size_t>(chosen) >= non_storage_items &&
+               static_cast<size_t>(chosen) - non_storage_items < volumes.size()) {
+      status = ApplyFromStorage(device, volumes[chosen - non_storage_items]);
     }
     break;
   }
