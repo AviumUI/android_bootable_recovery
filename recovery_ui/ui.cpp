@@ -266,19 +266,59 @@ void RecoveryUI::CalibrateTouch(int fd) {
   calibrated = true;
 }
 
+static Point RotateTouchPoint(const Point& pos) {
+  if (gr_touch_rotation() == GRRotation::NONE) {
+    return pos;
+  }
+  int fb_width = gr_fb_width_real();
+  int fb_height = gr_fb_height_real();
+  if (fb_width <= 0 || fb_height <= 0) {
+    return pos;
+  }
+
+  const double scaleX = static_cast<double>(pos.x()) / fb_width;
+  const double scaleY = static_cast<double>(pos.y()) / fb_height;
+
+  Point point;
+  switch (gr_touch_rotation()) {
+    case GRRotation::NONE:
+      return pos;
+    case GRRotation::RIGHT:
+      point.x(fb_width * scaleY);
+      point.y(fb_height - (fb_height * scaleX));
+      break;
+    case GRRotation::DOWN:
+      point.x(fb_width - (fb_width * scaleX));
+      point.y(fb_height - (fb_height * scaleY));
+      break;
+    case GRRotation::LEFT:
+      point.x(fb_width - (fb_width * scaleY));
+      point.y(fb_height * scaleX);
+      break;
+  }
+  return point;
+}
+
 void RecoveryUI::OnTouchPress() {
-  touch_start_ = touch_track_ = touch_pos_;
+  touch_start_ = touch_pos_;
+  touch_track_ = RotateTouchPoint(touch_pos_);
 }
 
 void RecoveryUI::OnTouchTrack() {
   if (touch_pos_.y() <= gr_fb_height_real()) {
-    while (abs(touch_pos_.y() - touch_track_.y()) >= MenuItemHeight()) {
-      int dy = touch_pos_.y() - touch_track_.y();
+    Point point = RotateTouchPoint(touch_pos_);
+    int item_height = MenuItemHeight();
+    if (item_height <= 0) {
+      return;
+    }
+
+    while (abs(point.y() - touch_track_.y()) >= item_height) {
+      int dy = point.y() - touch_track_.y();
       int key = (dy < 0) ? KEY_SCROLLDOWN : KEY_SCROLLUP;
       ProcessKey(key, 1);  // press key
       ProcessKey(key, 0);  // and release it
       int sgn = (dy > 0) - (dy < 0);
-      touch_track_.y(touch_track_.y() + sgn * MenuItemHeight());
+      touch_track_.y(touch_track_.y() + sgn * item_height);
     }
   }
 }
@@ -302,7 +342,7 @@ void RecoveryUI::OnTouchRelease() {
   }
 
   // If we tracked a vertical swipe, ignore the release
-  if (touch_track_ != touch_start_) {
+  if (touch_track_ != RotateTouchPoint(touch_start_)) {
     return;
   }
 
