@@ -159,7 +159,7 @@ class TextMenu : public Menu {
   size_t MenuEnd() const;
 
   // Menu example:
-  // info:                           Android Recovery
+  // info:                           Avium Recovery
   //                                 ....
   // help messages:                  Swipe up/down to move
   //                                 Swipe left/right to select
@@ -491,11 +491,11 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   std::unique_ptr<GRSurface> wipe_data_confirmation_text_;
   std::unique_ptr<GRSurface> wipe_data_menu_header_text_;
 
-  std::unique_ptr<GRSurface> logo_;
+  std::unique_ptr<GRSurface> avium_logo_;
   std::unique_ptr<GRSurface> back_icon_;
   std::unique_ptr<GRSurface> back_icon_sel_;
   std::unique_ptr<GRSurface> fastbootd_logo_;
-  std::unique_ptr<GRSurface> logo_light_;
+  std::unique_ptr<GRSurface> avium_logo_light_;
   std::unique_ptr<GRSurface> back_icon_light_;
   std::unique_ptr<GRSurface> back_icon_sel_light_;
   std::unique_ptr<GRSurface> fastbootd_logo_light_;
