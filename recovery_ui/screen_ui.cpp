@@ -1162,8 +1162,8 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
       logo = (theme_ == Theme::LIGHT && fastbootd_logo_light_) ? fastbootd_logo_light_.get()
                                                                : fastbootd_logo_.get();
     } else {
-      logo = (theme_ == Theme::LIGHT && logo_light_) ? logo_light_.get()
-                                                             : logo_.get();
+      logo = (theme_ == Theme::LIGHT && avium_logo_light_) ? avium_logo_light_.get()
+                                                           : avium_logo_.get();
     }
     auto logo_width = gr_get_width(logo);
     auto logo_height = gr_get_height(logo);
@@ -1303,7 +1303,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
 // Draws the battery capacity on the screen. Should only be called with updateMutex locked.
 void ScreenRecoveryUI::draw_battery_capacity_locked() {
   int x;
-  int y = margin_height_ + gr_get_height(logo_.get());
+  int y = margin_height_ + gr_get_height(avium_logo_.get());
   int icon_x, icon_y, icon_h, icon_w;
   int info_char_width = info_char_width_ > 0 ? info_char_width_ : char_width_;
   int info_char_height = info_char_height_ > 0 ? info_char_height_ : char_height_;
@@ -1646,21 +1646,19 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
 
   back_icon_ = LoadBitmap("ic_back");
   back_icon_sel_ = LoadBitmap("ic_back_sel");
-  if (android::base::GetBoolProperty("ro.boot.dynamic_partitions", false) ||
-      android::base::GetBoolProperty("ro.fastbootd.available", true)) {
-    logo_ = LoadBitmap("logo_image_switch");
+  const bool uses_switch_logo =
+      android::base::GetBoolProperty("ro.boot.dynamic_partitions", false) ||
+      android::base::GetBoolProperty("ro.fastbootd.available", true);
+  const char* avium_logo_name = uses_switch_logo ? "logo_image_switch" : "logo_image";
+  avium_logo_ = LoadBitmap(avium_logo_name);
+  if (uses_switch_logo) {
     fastbootd_logo_ = LoadBitmap("fastbootd");
-  } else {
-    logo_ = LoadBitmap("logo_image");
   }
-  const char* logo_light_name =
-      (android::base::GetBoolProperty("ro.boot.dynamic_partitions", false) ||
-       android::base::GetBoolProperty("ro.fastbootd.available", false))
-          ? "logo_image_switch_light"
-          : "logo_image_light";
-  logo_light_ = LoadBitmap(logo_light_name);
-  if (!logo_light_) {
-    logo_light_ = MakeLightSurface(logo_);
+  const char* avium_logo_light_name =
+      uses_switch_logo ? "logo_image_switch_light" : "logo_image_light";
+  avium_logo_light_ = LoadBitmap(avium_logo_light_name);
+  if (!avium_logo_light_) {
+    avium_logo_light_ = MakeLightSurface(avium_logo_);
   }
   fastbootd_logo_light_ = LoadBitmap("fastbootd_light");
   if (!fastbootd_logo_light_) {
