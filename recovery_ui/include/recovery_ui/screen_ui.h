@@ -173,9 +173,10 @@ class TextMenu : public Menu {
   // Make it settable after the menu is created
   void SetMenuHeight(int height) {
     if (!calibrated_height_) {
-      int item_height = draw_funcs_.MenuItemHeight();
+      int item_stride = draw_funcs_.MenuItemHeight() + draw_funcs_.MenuItemSpacing();
+      int available = height + draw_funcs_.MenuItemSpacing();
       max_display_items_ =
-          (item_height > 0 && height > 0) ? std::max<size_t>(1, height / item_height) : 1;
+          (item_stride > 0 && available > 0) ? std::max<size_t>(1, available / item_stride) : 1;
       menu_start_ =
           std::max(0, static_cast<int>(selection_) - static_cast<int>(max_display_items_) + 1);
       calibrated_height_ = true;
