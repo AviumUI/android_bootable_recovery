@@ -1279,7 +1279,8 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
     menu_->SetMenuHeight(std::max(0, ScreenHeight() - menu_start_y_));
     y += menu_->DrawItems(x, y, ScreenWidth(), IsLongPress());
     if (!help_message.empty()) {
-      y += MenuItemPadding();
+      y -= MenuItemSpacing();
+      y += 12; // Skip horizontal rule and some margin
       SetColor(UIElement::INFO);
       y += DrawTextLines(x, y, help_message);
     }
@@ -2031,10 +2032,18 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
       }
     }
 
+    const int menu_item_height = MenuItemHeight();
+    const int menu_item_height_with_spacing = menu_item_height + MenuItemSpacing();
+
     if (point.y() >= menu_start_y_ &&
-        point.y() < menu_start_y_ + menu_->ItemsCount() * MenuItemHeight()) {
+        point.y() < menu_start_y_ + menu_->ItemsCount() * menu_item_height_with_spacing) {
       int old_sel = menu_->selection();
-      int relative_sel = (point.y() - menu_start_y_) / MenuItemHeight();
+      int relative_sel = (point.y() - menu_start_y_) / menu_item_height_with_spacing;
+      int menu_item_start_y = menu_start_y_ + (relative_sel * menu_item_height_with_spacing);
+      if (point.y() > menu_item_start_y + menu_item_height) {
+        // The touch is in the spacing area between two menu items.
+        return Device::kNoAction;
+      }
       new_sel = menu_->SelectVisible(relative_sel);
       if (new_sel != -1 && new_sel != old_sel) {
         update_screen_locked();
