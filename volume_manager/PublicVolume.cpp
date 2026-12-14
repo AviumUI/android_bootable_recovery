@@ -28,6 +28,8 @@
 
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
+
+#include <algorithm>
 #include <cutils/fs.h>
 #include <private/android_filesystem_config.h>
 
