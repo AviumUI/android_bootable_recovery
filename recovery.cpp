@@ -28,6 +28,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -791,9 +792,17 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
     ui->SetStage(st_cur, st_max);
   }
 
-  std::vector<std::string> title_lines =
-      android::base::Split(android::base::GetProperty("ro.build.fingerprint", ""), ":");
-  title_lines.insert(std::begin(title_lines), "Android Recovery");
+  // Extract the YYYYMMDD / YYYYMMDD_HHMMSS timestamp from the display version string.
+  // AviumUI format: AviumUI-x.y.z-<build>-YYYYMMDD(_HHMMSS).
+  std::string ver = android::base::GetProperty("ro.avium.display.version", "");
+  std::smatch ver_date_match;
+  std::regex_search(ver, ver_date_match, std::regex("-(\\d{8}(_\\d{6})?)(-|$)"));
+  std::string ver_date = ver_date_match.str(1);  // Empty if no match.
+
+  std::vector<std::string> title_lines = {
+      "Version " + android::base::GetProperty("ro.avium.build.version", "(unknown)") +
+          (ver_date.empty() ? "" : " (" + ver_date + ")"),
+  };
   ui->SetTitle(title_lines);
 
   ui->ResetKeyInterruptStatus();
