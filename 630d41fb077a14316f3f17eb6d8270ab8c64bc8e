@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "361614fe_daa03d7f",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 584,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "event_queue 元素类型为 InputEvent 而非 int，此处使用 sizeof(int) 会在队列 \u003e\u003d2 个事件时破坏事件数据；且源/目标内存重叠，应改为 memmove(\u0026event_queue[0], \u0026event_queue[1], sizeof(InputEvent) * --event_queue_len)。",
+      "revId": "630d41fb077a14316f3f17eb6d8270ab8c64bc8e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0726f6d1_20a1c5cf",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 597,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "\u0026event_queue[0] 与 \u0026event_queue[1] 内存区域重叠，调用 memcpy 为未定义行为，应改用 memmove。",
+      "revId": "630d41fb077a14316f3f17eb6d8270ab8c64bc8e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
