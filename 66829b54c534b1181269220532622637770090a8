@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0eaa6c25_f24aae8b",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 402,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "未校验 (touch_max_.x() - touch_min_.x()) \u003e 0，若 EVIOCGABS 失败或 max \u003d\u003d min 会触发除零崩溃（SIGFPE）；且公式漏减 touch_min_.x()，应为 (ev.value - touch_min_.x()) * ... / range。",
+      "revId": "66829b54c534b1181269220532622637770090a8",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "9452b5d6_029d8949",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 412,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "未校验 (touch_max_.y() - touch_min_.y()) \u003e 0，存在除零崩溃风险；且坐标换算漏减 touch_min_.y()。",
+      "revId": "66829b54c534b1181269220532622637770090a8",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
