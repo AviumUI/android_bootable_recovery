@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "de094b21_4d46074f",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 216,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "`chosen_item` 为无符号 `size_t`，`chosen_item \u003c 0` 恒为假；用户按返回键（`Device::kGoBack \u003d -5` 等）会回绕后触发 `items[chosen_item]` 越界崩溃。建议改为 `if (chosen_item \u003e\u003d items.size()) return \"\";`。",
+      "revId": "288596c2bcbbf0d3723509e194510033de9cf909",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2bcb5927_3b473152",
+        "filename": "recovery_main.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 508,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "缺少上方 `if (get_build_type() \u003d\u003d \"user\")` 代码块的闭合右大括号 `}`，导致本提交单独编译失败（仅在后续提交 `ccc2aae7` 中补回）。",
+      "revId": "288596c2bcbbf0d3723509e194510033de9cf909",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
