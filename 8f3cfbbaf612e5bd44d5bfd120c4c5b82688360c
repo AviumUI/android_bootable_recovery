@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "39736717_0d87f0c6",
+        "filename": "minui/events.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 78,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "属性为空时 android::base::Split(\"\", \",\") 返回包含一个空字符串的 {\"\"} 而非空容器，会误拦截名称为空的输入设备；建议改用 android::base::Tokenize(..., \",\") 或先检查属性非空。",
+      "revId": "8f3cfbbaf612e5bd44d5bfd120c4c5b82688360c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c72a93ef_18110806",
+        "filename": "minui/events.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 81,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "char name[64] 未零初始化，Linux 内核 evdev 的 EVIOCGNAME(sizeof(name)) 在设备名长度 \u003e\u003d 64 字节时不会补 \u0027\\\\0\u0027，随后的 std::string(name) 会发生栈越界读。建议改为 char name[64] \u003d {}; 且调用 EVIOCGNAME(sizeof(name) - 1)。",
+      "revId": "8f3cfbbaf612e5bd44d5bfd120c4c5b82688360c",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
