@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "576ee5fd_bc9a0171",
+        "filename": "minui/graphics_drm_qti.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 190,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "spr_init_cfg 未零初始化（应使用 \u003d {}），kPentile 路径下 cfg9 以及 cfg12[4] 含未初始化栈数据并直接传入 drmModeCreatePropertyBlob()。",
+      "revId": "1976159d82788340aad018e700073c3c69e17418",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2e9278c1_30007e11",
+        "filename": "minui/graphics_drm_qti.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 203,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "此处误将 kDefaultRGBWGains 拷贝至 cfg11（紧接着被 kDecimationRatioMap 覆盖），应拷贝至 cfg12（SetupSprBlobV2 第 242 行同此问题）。",
+      "revId": "1976159d82788340aad018e700073c3c69e17418",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "34e23916_c5216678",
+        "filename": "minui/graphics_drm_qti.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 229,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "spr_init_cfg_v2 未零初始化（应使用 \u003d {}），导致 cfg9、cfg12[4]、cfg18_en 和 cfg18[7] 均携带未初始化栈数据传入内核。",
+      "revId": "1976159d82788340aad018e700073c3c69e17418",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
