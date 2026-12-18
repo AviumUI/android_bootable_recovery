@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "e4985df7_677b7613",
+        "filename": "recovery_ui/screen_ui.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 84,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "`PixelFormat::ABGR` 在 minui 中采用 `[R,G,B,A]` 字节序（`gr_color` 与 `resources.cpp` 均走默认分支 `r\u003d0, g\u003d1, b\u003d2`），此处归入 `r\u003d2, g\u003d1, b\u003d0` 会在 `ABGR_8888` 设备上颠倒 R/B 通道。请从此 `else if` 条件中移除 `format \u003d\u003d PixelFormat::ABGR`。",
+      "revId": "27583374f666326289aa9597f643120ba7ef306d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
