@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "5d7cae07_75321bd6",
+        "filename": "recovery.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 246,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "改为仅判断 chosen_item \u003d\u003d 0 后，当 ShowPromptWipeDataMenu() 返回 Device::kGoHome（#500068 引入）或 KeyError::TIMED_OUT 等其他非 1 值时会穿透进入 ask_to_wipe_data()。建议在上方同时判断 Device::kGoBack || Device::kGoHome 返回 INSTALL_NONE，并将此处改为 if (chosen_item !\u003d 1) return INSTALL_SUCCESS;。",
+      "revId": "cf6cb991848d1eb1385e18f54466ac9c4ca0f3e8",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
