@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "509e189b_d1a06e58",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 308,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "`item_usb` 在 `for (;;)` 每次循环重建菜单时未重置为 `-1`。当 U 盘拔出触发 `Device::kRefresh` 刷新后，`\"Choose from USB\"` 不再加入菜单，但残留的 `item_usb` 会匹配并劫持首个常规存储卷 `volumes[0]`。请在循环开头重置 `item_usb \u003d -1;`。",
+      "revId": "56b6b7c4b95f82023ae45e2594f54ce2f4e69d4f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "04d7effd_30615853",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 386,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "`usb_chosen` 未处理 `Device::kGoHome`、`Device::kDoSideload`、`RecoveryUI::KeyError::TIMED_OUT` 等其他负值，也未校验上界，直接访问 `usb_volumes[usb_chosen]` 会越界崩溃。建议补充 `usb_chosen \u003c 0 || static_cast\u003csize_t\u003e(usb_chosen) \u003e\u003d usb_volumes.size()` 防护。",
+      "revId": "56b6b7c4b95f82023ae45e2594f54ce2f4e69d4f",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
