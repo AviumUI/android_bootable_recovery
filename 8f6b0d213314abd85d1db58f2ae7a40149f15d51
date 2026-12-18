@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "91fed32b_ea9c525c",
+        "filename": "recovery_utils/roots.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 297,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "此处直接传入未经 Realpath() 的 v-\u003eblk_device，且 ensure_volume_unmounted() 仅对 /proc/mounts 做字面字符串比对；当路径符号链接形式不一致时会匹配失败并静默返回 0，导致带挂载状态直接格式化。建议在 ensure_volume_unmounted() 两侧统一 Realpath() 规范化。",
+      "revId": "8f6b0d213314abd85d1db58f2ae7a40149f15d51",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
