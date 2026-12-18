@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "767aeade_a65ca451",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 242,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "调用 `amodule-\u003esetActiveBootSlot(sslot)` 前未校验 `slot` 为 `\"A\"` 或 `\"B\"`，取消时仍会误切至 Slot B；且 AIDL 分支未更新 `ret.success`，导致末尾 `return ret.success ? 0 : 1;` 读取未初始化内存（UB）。",
+      "revId": "746abb0e5484fc110ead71a867b5c8ac5c576bbf",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
