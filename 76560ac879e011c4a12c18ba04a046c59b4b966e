@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "66bdff61_7d18fefc",
+        "filename": "install/fuse_install.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 72,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "fs::directory_iterator(path) 未传入 std::error_code，在 -fno-exceptions 环境下遇到热拔插 TOCTOU、ENOTDIR 或 I/O 错误会直接触发 std::abort() 崩溃。",
+      "revId": "76560ac879e011c4a12c18ba04a046c59b4b966e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3bd1a165_cf80ab5c",
+        "filename": "install/fuse_install.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 78,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "entry.is_directory() 与 entry.is_regular_file() 未传入 std::error_code，在遍历 / 等路径遇到 EACCES/ELOOP/EIO 时会直接 abort 崩溃，应使用带 std::error_code 的重载。",
+      "revId": "76560ac879e011c4a12c18ba04a046c59b4b966e",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
