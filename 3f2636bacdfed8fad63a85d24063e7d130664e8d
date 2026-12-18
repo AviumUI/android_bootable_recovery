@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "4f0292dd_9771a33a",
+        "filename": "install/wipe_data.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 51,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:29:59Z",
+      "side": 1,
+      "message": "未检查 vol 是否为 nullptr 即解引用 vol-\u003eblk_device（HEAD 中还解引用 vol-\u003efs_mgr_flags.logical），若 fstab 中不存在对应挂载点会直接 SIGSEGV。建议在判空后记录错误并返回 false。",
+      "revId": "3f2636bacdfed8fad63a85d24063e7d130664e8d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "fb93c268_4a5c09cf",
+        "filename": "recovery_utils/roots.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 104,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:29:59Z",
+      "side": 1,
+      "message": "/proc/mounts 中常记录 by-name 或 mapper 符号链接，而 EraseVolume() 传入的是 Realpath() 解析后的路径，直接字符串比较会匹配失败并静默返回 0 导致未卸载。建议对 blk_device 与 entry.blk_device 均做 Realpath() 规范化后再比较（同时兼容解析失败回退字面比较）。",
+      "revId": "3f2636bacdfed8fad63a85d24063e7d130664e8d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
