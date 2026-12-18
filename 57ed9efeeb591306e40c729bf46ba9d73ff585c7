@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "bd1caabd_6fb0953c",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 298,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "point 为按 gr_touch_rotation() 旋转后的坐标，而 touch_track_ 在 OnTouchPress() 中初始化为未旋转的 touch_pos_。旋转非 NONE 时两者坐标系不同，会导致触发大量虚假滚动事件并破坏正常点击。",
+      "revId": "57ed9efeeb591306e40c729bf46ba9d73ff585c7",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
