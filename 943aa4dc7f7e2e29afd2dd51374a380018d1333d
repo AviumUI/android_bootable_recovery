@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "0ebbdedd_eb600de5",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 116,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "此处最多读取 sizeof(buf)（4096）字节，随后第 122 行执行 buf[len] \u003d \u0027\\0\u0027 会发生 1 字节栈缓冲区写越界，应改为 sizeof(buf) - 1；另第 107 行 EVIOCGNAME 亦应预留 1 字节给 NUL。",
+      "revId": "943aa4dc7f7e2e29afd2dd51374a380018d1333d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c920a2aa_1dc8aaa5",
+        "filename": "recovery_ui/ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 132,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "未检查 *endp \u003d\u003d \u0027\\0\u0027 即执行 p \u003d endp + 1，遇到字段不足 6 个的截断输入时会越过 NUL 终止符读取 buf 中未初始化的栈内存。",
+      "revId": "943aa4dc7f7e2e29afd2dd51374a380018d1333d",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
