@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "ed0d1fab_8386d0a1",
+        "filename": "recovery_ui/include/recovery_ui/screen_ui.h",
+        "patchSetId": 1
+      },
+      "lineNbr": 173,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "SetMenuHeight() 未对 max_display_items_ 做下限保护，当 height 小于单行高度时 max_display_items_ 为 0，会导致 MenuEnd() \u003d\u003d menu_start_ 及 Select() 计算出越界偏移。",
+      "revId": "df59ef734d96adcdb03aa4b0f32df3233823b425",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2ccb2387_02a4a882",
+        "filename": "recovery_ui/screen_ui.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 75,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "TextMenu 构造函数未初始化 max_display_items_ 和 menu_start_（screen_ui.h 亦无默认初始值），在 SetMenuHeight() 调用前（如 show_text \u003d\u003d false 或 WearRecoveryUI）访问会读取未初始化内存。",
+      "revId": "df59ef734d96adcdb03aa4b0f32df3233823b425",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
