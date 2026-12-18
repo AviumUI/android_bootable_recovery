@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c65291b6_a8a69693",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 275,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "未处理 ShowMenu() 返回的负值（如 Device::kGoHome、Device::kDoSideload、KeyError::TIMED_OUT），落入 else 会以负索引转为 size_t 越界访问 volumes 触发 SIGSEGV 崩溃。",
+      "revId": "f525f87793e4cedfd776aa9b2aeda527ce418d27",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f385304e_cd0f27f1",
+        "filename": "volume_manager/NetlinkManager.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 97,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "NetlinkManager 构造函数未将 mHandler 初始化为 nullptr（mSock 未初始化为 -1），若 start() 在创建 mHandler 前失败，后续调用 stop() 将解引用未初始化指针导致崩溃；且 out 标签未释放/置空失败的 mHandler。",
+      "revId": "f525f87793e4cedfd776aa9b2aeda527ce418d27",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "dca4b36c_3c440705",
+        "filename": "volume_manager/VolumeManager.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 197,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:21Z",
+      "side": 1,
+      "message": "stop() 未加 mLock 且在调用 mNetlinkManager-\u003estop() 终止监听线程之前就销毁并 delete mDisks/mDiskSources，与后台线程 handleBlockEvent() 存在数据竞争和 UAF。应先停止 mNetlinkManager 再持锁清理。",
+      "revId": "f525f87793e4cedfd776aa9b2aeda527ce418d27",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
