@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "da613ced_6928c4b0",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 235,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "此处仅屏蔽了日志输出，但上方第 233 行已执行 `module-\u003esetActiveBootSlot(sslot, cb)`，取消时仍会静默切至 Slot B。应在 `get_chosen_slot(device)` 后立即校验 `if (slot !\u003d \"A\" \u0026\u0026 slot !\u003d \"B\") return 0;`。",
+      "revId": "6d1f6de108be080990d6c12108ea9fdda1161484",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
