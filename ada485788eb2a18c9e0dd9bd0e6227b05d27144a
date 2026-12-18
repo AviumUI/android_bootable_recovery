@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "35343116_4a92a467",
+        "filename": "recovery_utils/roots.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 513,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "GetEntryForPath() 可能返回 nullptr，此处未判空即解引用 rec-\u003efs_mgr_flags.logical 会导致 SIGSEGV；建议改为 if (rec \u003d\u003d nullptr || !rec-\u003efs_mgr_flags.logical) return false;，并在下方访问 rec-\u003eblk_device[0] 前补充 !rec-\u003eblk_device.empty() 检查。",
+      "revId": "ada485788eb2a18c9e0dd9bd0e6227b05d27144a",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
