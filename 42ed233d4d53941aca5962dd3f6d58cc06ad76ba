@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "be0ab008_859e1d20",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 226,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "`CommandResult ret;` 未初始化 `ret.success`，在 `!module` 或 HIDL 调用失败未执行 `cb` 时，函数末尾 `return ret.success ? 0 : 1;` 会读取未初始化布尔值（UB）。建议改为 `CommandResult ret{false, \"\"};`。",
+      "revId": "42ed233d4d53941aca5962dd3f6d58cc06ad76ba",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "2b6ae711_31c6b7c3",
+        "filename": "recovery.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 228,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:22Z",
+      "side": 1,
+      "message": "此处缺少 `if (slot !\u003d \"A\" \u0026\u0026 slot !\u003d \"B\") return 0;` 提前返回，取消选择（`slot` 为空）时 `sslot` 为 `1`，会误将活动槽位切换为 Slot B。",
+      "revId": "42ed233d4d53941aca5962dd3f6d58cc06ad76ba",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
