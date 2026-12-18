@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "f8953ee1_8d040d1b",
+        "filename": "minui/graphics_drm_qti.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 394,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "drmModeAtomicCommit() 返回 0 表示成功，此处 if (!ret) 在成功时误打印 \"Atomic Commit failed\" 而在失败时不打印错误日志（DisableNonMainCrtcs() 第 540 行同理）。应区分 if (ret) 打印错误，else 更新 current_blank_state。",
+      "revId": "f090dc439a5a179ace0c0b9e07ff2b84e9fcc360",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "109f01b5_8c2e085e",
+        "filename": "minui/graphics_drm_qti.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 531,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "Init() 在启用 DRM_CLIENT_CAP_ATOMIC 及初始化 crtc_res 前就调用 DisableNonMainCrtcs()；且此处循环以 resources-\u003ecount_connectors 越界索引固定长度 DRM_MAX 的 drm[i]，解引用可能为空的 crtc/drm[i].monitor_crtc 及未初始化的 crtc_res.props，提前 return 泄漏 atomic_req/crtc，且每次循环均未释放 connector。",
+      "revId": "f090dc439a5a179ace0c0b9e07ff2b84e9fcc360",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "7e799619_085c47d9",
+        "filename": "minui/graphics_drm_qti.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 724,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:20Z",
+      "side": 1,
+      "message": "Use-After-Free：上方循环已释放 drm[i].monitor_crtc 和 drm[i].monitor_connector 且未置 nullptr，随后调用 Blank(true) -\u003e TeardownPipeline() 会解引用已释放的指针。应先调用 Blank(true) 再释放 CRTC/Connector 并置空。",
+      "revId": "f090dc439a5a179ace0c0b9e07ff2b84e9fcc360",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
