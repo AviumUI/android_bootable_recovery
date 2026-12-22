@@ -25,24 +25,13 @@
 namespace android {
 namespace volmgr {
 
-/*
- * Shared storage provided by public (vfat) partition.
- *
- * Knows how to mount itself and then spawn a FUSE daemon to synthesize
- * permissions.
- *
- * This volume is not inherently multi-user aware, so it has two possible
- * modes of operation:
- * 1. If primary storage for the device, it only binds itself to the
- * owner user.
- * 2. If secondary storage, it binds itself for all users, but masks
- * away the Android directory for secondary users.
- */
 class PublicVolume : public VolumeBase {
   public:
-    PublicVolume(dev_t device, const std::string& nickname, const std::string& mntopts = "",
-                 const std::string& fstype = "");
+    PublicVolume(dev_t device, const std::string& nickname, const std::string& fstype = "",
+                 const std::string& mntopts = "");
     virtual ~PublicVolume();
+
+    std::string getFsType() const override { return mFsType; }
 
   protected:
     status_t doCreate() override;
@@ -53,16 +42,10 @@ class PublicVolume : public VolumeBase {
     status_t readMetadata();
 
   private:
-    /* Kernel device representing partition */
     dev_t mDevice;
-    /* Block device path */
     std::string mDevPath;
-
-    /* Filesystem type */
     std::string mFsType;
-    /* Filesystem UUID */
     std::string mFsUuid;
-    /* Mount options */
     std::string mMntOpts;
 
     DISALLOW_COPY_AND_ASSIGN(PublicVolume);

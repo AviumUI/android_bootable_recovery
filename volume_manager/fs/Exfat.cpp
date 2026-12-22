@@ -23,14 +23,11 @@
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
 
-#include <cutils/log.h>
-
-#include <logwrap/logwrap.h>
+#include <sys/mount.h>
+#include <unistd.h>
 
 #include <string>
 #include <vector>
-
-#include <sys/mount.h>
 
 using android::base::StringPrintf;
 
@@ -38,22 +35,62 @@ namespace android {
 namespace volmgr {
 namespace exfat {
 
+static std::string FindExfatFuseHelper() {
+    static const char* const kCandidates[] = {
+        "/system/bin/mount.exfat",
+        "/sbin/mount.exfat",
+        "/system/bin/mount.exfat-fuse",
+        "/sbin/mount.exfat-fuse",
+    };
+    for (const char* path : kCandidates) {
+        if (access(path, X_OK) == 0) {
+            return path;
+        }
+    }
+    return {};
+}
+
 status_t Mount(const std::string& source, const std::string& target, int ownerUid, int ownerGid,
                int permMask) {
-    int mountFlags = MS_NODEV | MS_NOSUID | MS_DIRSYNC | MS_NOATIME | MS_NOEXEC;
-    auto mountData = android::base::StringPrintf("uid=%d,gid=%d,fmask=%o,dmask=%o", ownerUid,
-                                                 ownerGid, permMask, permMask);
+    unsigned long mountFlags = MS_NODEV | MS_NOSUID | MS_DIRSYNC | MS_NOATIME | MS_NOEXEC;
+    auto mountData =
+        StringPrintf("uid=%d,gid=%d,fmask=%o,dmask=%o", ownerUid, ownerGid, permMask, permMask);
 
-    if (mount(source.c_str(), target.c_str(), "exfat", mountFlags, mountData.c_str()) == 0) {
-        return 0;
-    }
-    PLOG(ERROR) << "Mount failed; attempting read-only";
-    mountFlags |= MS_RDONLY;
-    if (mount(source.c_str(), target.c_str(), "exfat", mountFlags, mountData.c_str()) == 0) {
-        return 0;
+    // 1. Try in-kernel exfat driver first (RW then RO).
+    if (IsKernelFilesystemSupported("exfat")) {
+        if (mount(source.c_str(), target.c_str(), "exfat", mountFlags, mountData.c_str()) == 0) {
+            return OK;
+        }
+        PLOG(WARNING) << "exfat RW mount failed for " << source << "; attempting read-only";
+        if (mount(source.c_str(), target.c_str(), "exfat", mountFlags | MS_RDONLY,
+                  mountData.c_str()) == 0) {
+            return OK;
+        }
+        PLOG(WARNING) << "exfat kernel mount failed for " << source;
     }
 
-    return -1;
+    // 2. Fallback to FUSE mount.exfat if available.
+    std::string helper = FindExfatFuseHelper();
+    if (!helper.empty() && IsKernelFilesystemSupported("fuse")) {
+        auto tryFuse = [&](bool readOnly) -> bool {
+            std::string opts =
+                StringPrintf("uid=%d,gid=%d,fmask=%o,dmask=%o,nodev,nosuid,noexec", ownerUid,
+                             ownerGid, permMask, permMask);
+            if (readOnly) opts += ",ro";
+            std::vector<std::string> cmd = {helper, "-o", opts, source, target};
+            return ForkExecvp(cmd) == 0;
+        };
+        if (tryFuse(false)) {
+            return OK;
+        }
+        LOG(WARNING) << "FUSE mount.exfat RW failed for " << source << "; attempting read-only";
+        if (tryFuse(true)) {
+            return OK;
+        }
+    }
+
+    LOG(ERROR) << "Failed to mount exFAT volume " << source;
+    return -EIO;
 }
 
 }  // namespace exfat

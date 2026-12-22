@@ -78,6 +78,7 @@ class VolumeBase {
     const std::string& getDiskId() const { return mDiskId; }
     const std::string& getPartGuid() const { return mPartGuid; }
     const std::string& getPartLabel() const { return mPartLabel; }
+    virtual std::string getFsType() const { return ""; }
     Type getType() const { return mType; }
     int getMountFlags() const { return mMountFlags; }
     State getState() const { return mState; }

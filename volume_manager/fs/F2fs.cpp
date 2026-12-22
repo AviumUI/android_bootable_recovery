@@ -18,15 +18,15 @@
 #include "F2fs.h"
 #include "Utils.h"
 
+#define LOG_TAG "Vold"
+
 #include <android-base/logging.h>
-#include <android-base/stringprintf.h>
 #include <private/android_filesystem_config.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
-#include <string>
-#include <vector>
+#include <unistd.h>
 
-using android::base::StringPrintf;
+#include <string>
 
 namespace android {
 namespace volmgr {
@@ -35,7 +35,6 @@ namespace f2fs {
 status_t Mount(const std::string& source, const std::string& target,
                const std::string& opts /* = "" */, bool trusted, bool portable) {
     std::string data(opts);
-
     if (portable) {
         if (!data.empty()) {
             data += ",";
@@ -45,28 +44,30 @@ status_t Mount(const std::string& source, const std::string& target,
 
     const char* c_source = source.c_str();
     const char* c_target = target.c_str();
-    const char* c_data = data.c_str();
 
     unsigned long flags = MS_NOATIME | MS_NODEV | MS_NOSUID;
-
-    // Only use MS_DIRSYNC if we're not mounting adopted storage
     if (!trusted) {
         flags |= MS_DIRSYNC;
     }
 
-    int res = mount(c_source, c_target, "f2fs", flags, c_data);
+    int res = mount(c_source, c_target, "f2fs", flags, data.empty() ? nullptr : data.c_str());
+    if (res != 0 && portable) {
+        res = mount(c_source, c_target, "f2fs", flags, opts.empty() ? nullptr : opts.c_str());
+    }
     if (portable && res == 0) {
         chown(c_target, AID_MEDIA_RW, AID_MEDIA_RW);
         chmod(c_target, 0775);
     }
 
     if (res != 0) {
-        PLOG(ERROR) << "Failed to mount " << source;
-        if (errno == EROFS) {
-            res = mount(c_source, c_target, "f2fs", flags | MS_RDONLY, c_data);
-            if (res != 0) {
-                PLOG(ERROR) << "Failed to mount read-only " << source;
-            }
+        PLOG(WARNING) << "f2fs RW mount failed for " << source << "; retrying read-only";
+        std::string roOpts = opts.empty() ? "norecovery" : (opts + ",norecovery");
+        res = mount(c_source, c_target, "f2fs", flags | MS_RDONLY, roOpts.c_str());
+        if (res != 0) {
+            res = mount(c_source, c_target, "f2fs", flags | MS_RDONLY, nullptr);
+        }
+        if (res != 0) {
+            PLOG(ERROR) << "Failed to mount f2fs read-only " << source;
         }
     }
 

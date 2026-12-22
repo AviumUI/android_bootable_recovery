@@ -208,13 +208,17 @@ InstallResult InstallWithFuseFromPath(std::string_view path, Device* device) {
 
 InstallResult ApplyFromStorage(Device* device, VolumeInfo& vi) {
   auto ui = device->GetUI();
-  if (!VolumeManager::Instance()->volumeMount(vi.mId)) {
+  const bool was_mounted = vi.mMounted;
+  if (!was_mounted && !VolumeManager::Instance()->volumeMount(vi.mId)) {
+    ui->Print("Failed to mount %s (%s).\n", vi.mLabel.c_str(), vi.mFsType.c_str());
     return INSTALL_NONE;
   }
 
   std::string path = BrowseDirectory(vi.mPath, device, ui);
   if (path.empty()) {
-    VolumeManager::Instance()->volumeUnmount(vi.mId);
+    if (!was_mounted) {
+      VolumeManager::Instance()->volumeUnmount(vi.mId);
+    }
     return INSTALL_NONE;
   }
 
@@ -228,7 +232,9 @@ InstallResult ApplyFromStorage(Device* device, VolumeInfo& vi) {
 
   auto result = InstallWithFuseFromPath(path, device);
 
-  VolumeManager::Instance()->volumeUnmount(vi.mId);
+  if (!was_mounted) {
+    VolumeManager::Instance()->volumeUnmount(vi.mId);
+  }
   return result;
 }
 

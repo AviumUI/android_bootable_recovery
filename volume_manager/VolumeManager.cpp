@@ -19,13 +19,18 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <fs_mgr.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #define LOG_TAG "VolumeManager"
 
+#include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/strings.h>
 #include <cutils/properties.h>
 
 #include <sysutils/NetlinkEvent.h>
@@ -42,6 +47,9 @@
 
 struct selabel_handle* sehandle;
 
+using android::base::ReadFileToString;
+using android::base::StartsWith;
+using android::base::Trim;
 using android::fs_mgr::Fstab;
 using android::fs_mgr::FstabEntry;
 
@@ -52,6 +60,60 @@ static const unsigned int kMajorBlockExperimentalMax = 254;
 
 namespace android {
 namespace volmgr {
+
+namespace {
+
+std::string ReadTrimmedSysfs(const std::string& path) {
+    std::string content;
+    if (!ReadFileToString(path, &content)) return {};
+    return Trim(content);
+}
+
+std::string ResolveRealPath(const std::string& path) {
+    char resolved[PATH_MAX];
+    if (realpath(path.c_str(), resolved) != nullptr) {
+        return std::string(resolved);
+    }
+    return {};
+}
+
+bool ShouldSkipBlockName(const std::string& name) {
+    if (name.empty() || name[0] == '.') return true;
+    static const char* const kSkipPrefixes[] = {
+        "loop", "dm-", "ram", "zram", "nbd", "mtd", "fd",
+    };
+    for (const char* prefix : kSkipPrefixes) {
+        if (StartsWith(name, prefix)) return true;
+    }
+    if (name.find("boot") != std::string::npos && StartsWith(name, "mmcblk")) return true;
+    if (name.find("rpmb") != std::string::npos) return true;
+    return false;
+}
+
+bool IsUsbSysfsPath(const std::string& realPath) {
+    if (realPath.empty()) return false;
+    return realPath.find("/usb") != std::string::npos;
+}
+
+bool ParseSysfsDev(const std::string& devStr, dev_t* outDev) {
+    unsigned int maj = 0, min = 0;
+    if (sscanf(devStr.c_str(), "%u:%u", &maj, &min) != 2) {
+        return false;
+    }
+    *outDev = makedev(maj, min);
+    return true;
+}
+
+uint64_t ReadSysfsSectors(const std::string& blockName) {
+    std::string sizeStr = ReadTrimmedSysfs("/sys/class/block/" + blockName + "/size");
+    if (sizeStr.empty()) return 0;
+    char* end = nullptr;
+    unsigned long long sectors = strtoull(sizeStr.c_str(), &end, 10);
+    if (!end || *end != '\0') return 0;
+    return static_cast<uint64_t>(sectors);
+}
+
+}  // namespace
 
 static void do_coldboot(DIR* d, int lvl) {
     struct dirent* de;
@@ -100,8 +162,7 @@ static int process_config(VolumeManager* vm, FstabEntry* data_recp) {
         return -1;
     }
 
-    /* Loop through entries looking for ones that vold manages */
-    for (int i = 0; i < fstab.size(); i++) {
+    for (size_t i = 0; i < fstab.size(); i++) {
         if (fstab[i].fs_mgr_flags.vold_managed) {
             std::string sysPattern(fstab[i].blk_device);
             std::string fstype = fstab[i].fs_type;
@@ -125,11 +186,7 @@ static int process_config(VolumeManager* vm, FstabEntry* data_recp) {
                                                             fstype, mntopts));
         } else {
             if (data_recp->fs_type.empty() && fstab[i].mount_point == "/data") {
-                char* detected_fs_type =
-                    blkid_get_tag_value(nullptr, "TYPE", fstab[i].blk_device.c_str());
-                if (!detected_fs_type || fstab[i].fs_type == detected_fs_type) {
-                    *data_recp = fstab[i];
-                }
+                *data_recp = fstab[i];
             }
         }
     }
@@ -137,8 +194,12 @@ static int process_config(VolumeManager* vm, FstabEntry* data_recp) {
 }
 
 VolumeInfo::VolumeInfo(const VolumeBase* vol)
-    : mId(vol->getId()), mLabel(vol->getPartLabel()), mPath(vol->getPath()), mMountable(vol->isMountable()) {
-    // Empty
+    : mId(vol->getId()),
+      mLabel(vol->getPartLabel()),
+      mPath(vol->getPath()),
+      mFsType(vol->getFsType()),
+      mMountable(vol->isMountable()),
+      mMounted(vol->getState() == VolumeBase::State::kMounted) {
 }
 
 VolumeManager* VolumeManager::sInstance = nullptr;
@@ -152,7 +213,6 @@ VolumeManager* VolumeManager::Instance(void) {
 
 VolumeManager::VolumeManager(void)
     : mWatcher(nullptr), mNetlinkManager(NetlinkManager::Instance()), mInternalEmulated(nullptr) {
-    // Empty
 }
 
 VolumeManager::~VolumeManager(void) {
@@ -176,6 +236,7 @@ bool VolumeManager::start(VolumeWatcher* watcher) {
         LOG(ERROR) << "Error reading configuration... continuing anyway";
     }
 
+    // Keep mInternalEmulated registered without mounting or probing /data on startup.
     if (!data_rec.fs_type.empty()) {
         mInternalEmulated = new EmulatedVolume(&data_rec, "media/0");
         mInternalEmulated->create();
@@ -188,6 +249,11 @@ bool VolumeManager::start(VolumeWatcher* watcher) {
 
     coldboot("/sys/block");
 
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        scanUsbBlockDevicesLocked();
+    }
+
     unmountAll();
 
     LOG(INFO) << "VolumeManager initialized";
@@ -195,6 +261,7 @@ bool VolumeManager::start(VolumeWatcher* watcher) {
 }
 
 void VolumeManager::stop(void) {
+    std::lock_guard<std::mutex> lock(mLock);
     for (auto& disk : mDisks) {
         disk->destroy();
         delete disk;
@@ -225,6 +292,97 @@ bool VolumeManager::unmountAll(void) {
     }
 
     return true;
+}
+
+int VolumeManager::scanUsbBlockDevicesLocked() {
+    for (auto it = mDisks.begin(); it != mDisks.end();) {
+        Disk* disk = *it;
+        if ((disk->getFlags() & Disk::Flags::kUsb) && access(disk->getSysPath().c_str(), F_OK) != 0) {
+            LOG(INFO) << "Removing detached USB disk " << disk->getId();
+            disk->destroy();
+            delete disk;
+            it = mDisks.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    DIR* dir = opendir("/sys/class/block");
+    if (!dir) {
+        PLOG(WARNING) << "Failed to open /sys/class/block";
+        return 0;
+    }
+
+    std::vector<std::string> names;
+    while (auto* entry = readdir(dir)) {
+        std::string name(entry->d_name);
+        if (ShouldSkipBlockName(name)) continue;
+        names.push_back(std::move(name));
+    }
+    closedir(dir);
+    std::sort(names.begin(), names.end());
+
+    int added = 0;
+    for (const auto& name : names) {
+        std::string sysBlock = "/sys/class/block/" + name;
+        if (access((sysBlock + "/partition").c_str(), F_OK) == 0) {
+            continue;
+        }
+
+        std::string realBlockPath = ResolveRealPath(sysBlock);
+        std::string realDevPath = ResolveRealPath(sysBlock + "/device");
+        if (!IsUsbSysfsPath(realBlockPath) && !IsUsbSysfsPath(realDevPath)) {
+            continue;
+        }
+
+        if (ReadSysfsSectors(name) == 0) {
+            continue;
+        }
+
+        dev_t device = 0;
+        if (!ParseSysfsDev(ReadTrimmedSysfs(sysBlock + "/dev"), &device)) {
+            continue;
+        }
+
+        std::string eventPath = realBlockPath;
+        if (StartsWith(eventPath, "/sys")) {
+            eventPath = eventPath.substr(4);
+        } else if (eventPath.empty()) {
+            eventPath = "/class/block/" + name;
+        }
+
+        Disk* existing = nullptr;
+        for (Disk* disk : mDisks) {
+            if (disk->getDevice() == device) {
+                existing = disk;
+                break;
+            }
+        }
+
+        if (existing) {
+            std::list<std::string> vols;
+            existing->listVolumes(VolumeBase::Type::kPublic, vols);
+            if (vols.empty()) {
+                existing->readMetadata();
+                existing->readPartitions();
+            }
+            continue;
+        }
+
+        LOG(INFO) << "Discovered USB block disk " << name << " (" << major(device) << ":"
+                  << minor(device) << ") at " << eventPath;
+        Disk* disk = new Disk(eventPath, device, "USB Storage", Disk::Flags::kUsb);
+        disk->create();
+        mDisks.push_back(disk);
+        added++;
+    }
+
+    return added;
+}
+
+void VolumeManager::rescanUsbVolumes(void) {
+    std::lock_guard<std::mutex> lock(mLock);
+    scanUsbBlockDevicesLocked();
 }
 
 void VolumeManager::getVolumeInfo(std::vector<VolumeInfo>& info) {
@@ -279,14 +437,18 @@ bool VolumeManager::volumeMount(const std::string& id) {
     if (!vol) {
         return false;
     }
+    if (vol->getState() == VolumeBase::State::kMounted) {
+        return true;
+    }
     status_t res = vol->mount();
     return (res == OK);
 }
 
 int VolumeManager::mountUsbVolumes(void) {
     std::lock_guard<std::mutex> lock(mLock);
-    int mounted = 0;
+    scanUsbBlockDevicesLocked();
 
+    int mounted = 0;
     for (const auto& disk : mDisks) {
         if (!(disk->getFlags() & Disk::Flags::kUsb)) {
             continue;
@@ -296,7 +458,7 @@ int VolumeManager::mountUsbVolumes(void) {
         disk->listVolumes(VolumeBase::Type::kPublic, volume_ids);
         for (const auto& id : volume_ids) {
             auto vol = disk->findVolume(id);
-            if (!vol || !vol->isMountable()) {
+            if (!vol) {
                 continue;
             }
             if (vol->getState() == VolumeBase::State::kMounted) {
@@ -365,17 +527,26 @@ void VolumeManager::handleBlockEvent(NetlinkEvent* evt) {
     param = evt->findParam("DEVPATH");
     std::string eventPath(param ? param : "");
 
-    int major = atoi(evt->findParam("MAJOR"));
-    int minor = atoi(evt->findParam("MINOR"));
+    const char* majorParam = evt->findParam("MAJOR");
+    const char* minorParam = evt->findParam("MINOR");
+    if (!majorParam || !minorParam) {
+        return;
+    }
+    int major = atoi(majorParam);
+    int minor = atoi(minorParam);
     dev_t device = makedev(major, minor);
 
     switch (evt->getAction()) {
         case NetlinkEvent::Action::kAdd: {
+            for (const auto& existing : mDisks) {
+                if (existing->getDevice() == device) {
+                    return;
+                }
+            }
+
+            bool matched = false;
             for (const auto& source : mDiskSources) {
                 if (source->matches(eventPath)) {
-                    // For now, assume that MMC, virtio-blk (the latter is
-                    // emulator-specific; see Disk.cpp for details) and UFS card
-                    // devices are SD, and that everything else is USB
                     int flags = source->getFlags();
                     if (major == kMajorBlockMmc || (eventPath.find("ufs") != std::string::npos) ||
                         (IsRunningInEmulator() && major >= (int)kMajorBlockExperimentalMin &&
@@ -394,7 +565,20 @@ void VolumeManager::handleBlockEvent(NetlinkEvent* evt) {
                                                          source->getFsType(), source->getMntOpts());
                     disk->create();
                     mDisks.push_back(disk);
+                    matched = true;
                     break;
+                }
+            }
+
+            if (!matched && IsUsbSysfsPath(eventPath)) {
+                auto slash = eventPath.rfind('/');
+                std::string blockName =
+                    (slash == std::string::npos) ? eventPath : eventPath.substr(slash + 1);
+                if (!ShouldSkipBlockName(blockName)) {
+                    LOG(INFO) << "Auto-attaching USB disk from netlink: " << eventPath;
+                    Disk* disk = new Disk(eventPath, device, "USB Storage", Disk::Flags::kUsb);
+                    disk->create();
+                    mDisks.push_back(disk);
                 }
             }
             break;
@@ -413,7 +597,9 @@ void VolumeManager::handleBlockEvent(NetlinkEvent* evt) {
             auto i = mDisks.begin();
             while (i != mDisks.end()) {
                 if ((*i)->getDevice() == device) {
-                    (*i)->destroy();
+                    Disk* disk = *i;
+                    disk->destroy();
+                    delete disk;
                     i = mDisks.erase(i);
                 } else {
                     ++i;
@@ -440,7 +626,9 @@ void VolumeManager::notifyEvent(int code, const std::string& arg) {
 }
 
 void VolumeManager::notifyEvent(int code, const std::vector<std::string>& argv) {
-    mWatcher->handleEvent(code, argv);
+    if (mWatcher) {
+        mWatcher->handleEvent(code, argv);
+    }
 }
 
 }  // namespace volmgr

@@ -26,22 +26,27 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 
 #include <sgdisk.h>
 
+#include <algorithm>
+#include <dirent.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <set>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <unistd.h>
 #include <vector>
 
 using android::base::ReadFileToString;
-using android::base::WriteStringToFile;
 using android::base::StringPrintf;
+using android::base::Trim;
 
 namespace android {
 namespace volmgr {
@@ -74,6 +79,7 @@ static const unsigned int kMajorBlockCdrom = 11;
 
 static const char* kGptBasicData = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7";
 static const char* kGptLinuxFilesystem = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+static const char* kGptEfiSystem = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
 
 enum class Table {
     kUnknown,
@@ -82,30 +88,48 @@ enum class Table {
 };
 
 static bool isVirtioBlkDevice(unsigned int major) {
-    /*
-     * The new emulator's "ranchu" virtual board no longer includes a goldfish
-     * MMC-based SD card device; instead, it emulates SD cards with virtio-blk,
-     * which has been supported by upstream kernel and QEMU for quite a while.
-     * Unfortunately, the virtio-blk block device driver does not use a fixed
-     * major number, but relies on the kernel to assign one from a specific
-     * range of block majors, which are allocated for "LOCAL/EXPERIMENAL USE"
-     * per Documentation/devices.txt. This is true even for the latest Linux
-     * kernel (4.4; see init() in drivers/block/virtio_blk.c).
-     *
-     * This makes it difficult for vold to detect a virtio-blk based SD card.
-     * The current solution checks two conditions (both must be met):
-     *
-     *  a) If the running environment is the emulator;
-     *  b) If the major number is an experimental block device major number (for
-     *     x86/x86_64 3.10 ranchu kernels, virtio-blk always gets major number
-     *     253, but it is safer to match the range than just one value).
-     *
-     * Other conditions could be used, too, e.g. the hardware name should be
-     * "ranchu", the device's sysfs path should end with "/block/vd[d-z]", etc.
-     * But just having a) and b) is enough for now.
-     */
     return IsRunningInEmulator() && major >= kMajorBlockExperimentalMin &&
            major <= kMajorBlockExperimentalMax;
+}
+
+static bool ParseDevString(const std::string& devStr, dev_t* outDev) {
+    unsigned int maj = 0, min = 0;
+    if (sscanf(devStr.c_str(), "%u:%u", &maj, &min) != 2) {
+        return false;
+    }
+    *outDev = makedev(maj, min);
+    return true;
+}
+
+static std::vector<dev_t> DiscoverSysfsPartitions(const std::string& sysPath) {
+    std::vector<dev_t> parts;
+    DIR* dir = opendir(sysPath.c_str());
+    if (!dir) return parts;
+
+    std::vector<std::string> names;
+    while (auto* entry = readdir(dir)) {
+        std::string name(entry->d_name);
+        if (name == "." || name == "..") continue;
+        names.push_back(std::move(name));
+    }
+    closedir(dir);
+    std::sort(names.begin(), names.end());
+
+    for (const auto& name : names) {
+        std::string partDir = sysPath + "/" + name;
+        if (access((partDir + "/partition").c_str(), F_OK) != 0) {
+            continue;
+        }
+        std::string devStr;
+        if (!ReadFileToString(partDir + "/dev", &devStr)) {
+            continue;
+        }
+        dev_t partDev = 0;
+        if (ParseDevString(Trim(devStr), &partDev)) {
+            parts.push_back(partDev);
+        }
+    }
+    return parts;
 }
 
 Disk::Disk(const std::string& eventPath, dev_t device, const std::string& nickname, int flags)
@@ -117,7 +141,11 @@ Disk::Disk(const std::string& eventPath, dev_t device, const std::string& nickna
       mSkipChange(false) {
     mId = StringPrintf("disk:%u_%u", major(device), minor(device));
     mEventPath = eventPath;
-    mSysPath = StringPrintf("/sys/%s", eventPath.c_str());
+    if (!eventPath.empty() && eventPath[0] == '/') {
+        mSysPath = "/sys" + eventPath;
+    } else {
+        mSysPath = StringPrintf("/sys/%s", eventPath.c_str());
+    }
     mDevPath = StringPrintf("/dev/block/volmgr/%s", mId.c_str());
     CreateDeviceNode(mDevPath, mDevice);
 }
@@ -128,13 +156,13 @@ Disk::~Disk() {
 }
 
 void Disk::getVolumeInfo(std::vector<VolumeInfo>& info) {
-    for (auto vol : mVolumes) {
+    for (auto& vol : mVolumes) {
         info.push_back(VolumeInfo(vol.get()));
     }
 }
 
 std::shared_ptr<VolumeBase> Disk::findVolume(const std::string& id) {
-    for (auto vol : mVolumes) {
+    for (auto& vol : mVolumes) {
         if (vol->getId() == id) {
             return vol;
         }
@@ -147,7 +175,6 @@ void Disk::listVolumes(VolumeBase::Type type, std::list<std::string>& list) {
         if (vol->getType() == type) {
             list.push_back(vol->getId());
         }
-        // TODO: consider looking at stacked volumes
     }
 }
 
@@ -170,7 +197,8 @@ status_t Disk::destroy() {
 
 void Disk::createPublicVolume(dev_t device, const std::string& fstype /* = "" */,
                               const std::string& mntopts /* = "" */) {
-    auto vol = std::shared_ptr<VolumeBase>(new PublicVolume(device, mNickname, fstype, mntopts));
+    std::string label = !mLabel.empty() ? mLabel : mNickname;
+    auto vol = std::shared_ptr<VolumeBase>(new PublicVolume(device, label, fstype, mntopts));
 
     mVolumes.push_back(vol);
     vol->setDiskId(getId());
@@ -207,8 +235,8 @@ status_t Disk::readMetadata() {
             break;
         }
         case kMajorBlockCdrom:
-             LOG(DEBUG) << "Found a CDROM: " << mSysPath;
-             FALLTHROUGH_INTENDED;
+            LOG(DEBUG) << "Found a CDROM: " << mSysPath;
+            FALLTHROUGH_INTENDED;
         case kMajorBlockScsiA:
         case kMajorBlockScsiB:
         case kMajorBlockScsiC:
@@ -225,51 +253,57 @@ status_t Disk::readMetadata() {
         case kMajorBlockScsiN:
         case kMajorBlockScsiO:
         case kMajorBlockScsiP: {
-            std::string path(mSysPath + "/device/vendor");
-            std::string tmp;
-            if (!ReadFileToString(path, &tmp)) {
-                PLOG(WARNING) << "Failed to read vendor from " << path;
-                return -errno;
+            std::string vendor, model;
+            ReadFileToString(mSysPath + "/device/vendor", &vendor);
+            ReadFileToString(mSysPath + "/device/model", &model);
+            vendor = Trim(vendor);
+            model = Trim(model);
+            if (!vendor.empty() && !model.empty()) {
+                mLabel = vendor + " " + model;
+            } else if (!model.empty()) {
+                mLabel = model;
+            } else if (!vendor.empty()) {
+                mLabel = vendor;
+            } else {
+                mLabel = mNickname;
             }
-            mLabel = tmp;
             break;
         }
         case kMajorBlockMmc: {
             std::string path(mSysPath + "/device/manfid");
             std::string tmp;
-            if (!ReadFileToString(path, &tmp)) {
-                PLOG(WARNING) << "Failed to read manufacturer from " << path;
-                return -errno;
+            if (ReadFileToString(path, &tmp)) {
+                uint64_t manfid = strtoll(tmp.c_str(), nullptr, 16);
+                switch (manfid) {
+                    case 0x000003:
+                        mLabel = "SanDisk";
+                        break;
+                    case 0x00001b:
+                        mLabel = "Samsung";
+                        break;
+                    case 0x000028:
+                        mLabel = "Lexar";
+                        break;
+                    case 0x000074:
+                        mLabel = "Transcend";
+                        break;
+                }
             }
-            uint64_t manfid = strtoll(tmp.c_str(), nullptr, 16);
-            // Our goal here is to give the user a meaningful label, ideally
-            // matching whatever is silk-screened on the card.  To reduce
-            // user confusion, this list doesn't contain white-label manfid.
-            switch (manfid) {
-                case 0x000003:
-                    mLabel = "SanDisk";
-                    break;
-                case 0x00001b:
-                    mLabel = "Samsung";
-                    break;
-                case 0x000028:
-                    mLabel = "Lexar";
-                    break;
-                case 0x000074:
-                    mLabel = "Transcend";
-                    break;
-            }
+            if (mLabel.empty()) mLabel = mNickname;
             break;
         }
         default: {
             if (isVirtioBlkDevice(majorId)) {
-                LOG(DEBUG) << "Recognized experimental block major ID " << majorId
-                           << " as virtio-blk (emulator's virtual SD card device)";
                 mLabel = "Virtual";
                 break;
             }
-            LOG(WARNING) << "Unsupported block major type " << majorId;
-            return -ENOTSUP;
+            std::string model;
+            if (ReadFileToString(mSysPath + "/device/model", &model) && !Trim(model).empty()) {
+                mLabel = Trim(model);
+            } else {
+                mLabel = mNickname;
+            }
+            break;
         }
     }
 
@@ -283,13 +317,12 @@ status_t Disk::readMetadata() {
 status_t Disk::readPartitions() {
     sgdisk_partition_table ptbl;
     std::vector<sgdisk_partition> partitions;
-    int res;
     Table table = Table::kUnknown;
     bool foundParts = false;
 
     int8_t maxMinors = getMaxMinors();
     if (maxMinors < 0) {
-        return -ENOTSUP;
+        maxMinors = 0;
     }
 
     if (mSkipChange) {
@@ -300,74 +333,89 @@ status_t Disk::readPartitions() {
 
     destroyAllVolumes();
 
-    if (!maxMinors) {
-        std::string cdFsType, cdUnused;
-        if (ReadMetadataUntrusted(mDevPath, cdFsType, cdUnused, cdUnused) == OK) {
-            if (cdFsType == "iso9660" || cdFsType == "udf") {
-                LOG(INFO) << "Detect " << cdFsType;
-                goto treat_disk_as_partition;
-            }
+    std::vector<dev_t> sysfsParts = DiscoverSysfsPartitions(mSysPath);
+    std::set<dev_t> createdPartDevs;
+
+    int res = sgdisk_read(mDevPath.c_str(), ptbl, partitions);
+    if (res == 0) {
+        switch (ptbl.type) {
+            case MBR:
+                table = Table::kMbr;
+                break;
+            case GPT:
+                table = Table::kGpt;
+                break;
+            default:
+                table = Table::kUnknown;
+                break;
         }
-    }
 
-    // Parse partition table
-    res = sgdisk_read(mDevPath.c_str(), ptbl, partitions);
-    if (res != 0) {
-        LOG(WARNING) << "sgdisk failed to scan " << mDevPath;
-
-        VolumeManager::Instance()->notifyEvent(ResponseCode::DiskScanned);
-        return res;
-    }
-
-    switch (ptbl.type) {
-        case MBR:
-            table = Table::kMbr;
-            break;
-        case GPT:
-            table = Table::kGpt;
-            break;
-        default:
-            table = Table::kUnknown;
-    }
-
-    foundParts = partitions.size() > 0;
-    for (const auto& part : partitions) {
-        if (part.num <= 0 || part.num > maxMinors) {
-            LOG(WARNING) << mId << " is ignoring partition " << part.num
-                         << " beyond max supported devices";
-            continue;
-        }
-        dev_t partDevice = makedev(major(mDevice), minor(mDevice) + part.num);
-        if (table == Table::kMbr) {
-            switch (strtol(part.type.c_str(), nullptr, 16)) {
-                case 0x06:  // FAT16
-                case 0x07:  // NTFS/exFAT
-                case 0x0b:  // W95 FAT32 (LBA)
-                case 0x0c:  // W95 FAT32 (LBA)
-                case 0x0e:  // W95 FAT16 (LBA)
-                case 0x83:  // Linux EXT4/F2FS/...
-                    createPublicVolume(partDevice);
-                    break;
+        for (const auto& part : partitions) {
+            if (part.num <= 0 || (maxMinors > 0 && part.num > maxMinors)) {
+                LOG(WARNING) << mId << " ignoring partition " << part.num
+                             << " beyond max supported devices";
+                continue;
             }
-        } else if (table == Table::kGpt) {
-            if (!strcasecmp(part.guid.c_str(), kGptBasicData) ||
-                !strcasecmp(part.guid.c_str(), kGptLinuxFilesystem)) {
+            if (maxMinors == 0) continue;
+
+            dev_t partDevice = makedev(major(mDevice), minor(mDevice) + part.num);
+            bool include = false;
+            if (table == Table::kMbr) {
+                long typeId = strtol(part.type.c_str(), nullptr, 16);
+                switch (typeId) {
+                    case 0x05:
+                    case 0x0f:
+                    case 0x85:
+                    case 0x82:
+                        include = false;
+                        break;
+                    case 0x01:
+                    case 0x04:
+                    case 0x06:
+                    case 0x07:
+                    case 0x0b:
+                    case 0x0c:
+                    case 0x0e:
+                    case 0x83:
+                    case 0xef:
+                        include = true;
+                        break;
+                    default:
+                        include = (typeId != 0);
+                        break;
+                }
+            } else if (table == Table::kGpt) {
+                if (!strcasecmp(part.guid.c_str(), kGptBasicData) ||
+                    !strcasecmp(part.guid.c_str(), kGptLinuxFilesystem) ||
+                    !strcasecmp(part.guid.c_str(), kGptEfiSystem)) {
+                    include = true;
+                }
+            }
+
+            if (include && createdPartDevs.insert(partDevice).second) {
+                foundParts = true;
                 createPublicVolume(partDevice);
             }
         }
+    } else {
+        LOG(WARNING) << "sgdisk failed to scan " << mDevPath << "; checking sysfs & whole disk";
     }
 
-treat_disk_as_partition:
-    // Ugly last ditch effort, treat entire disk as partition
-    if (table == Table::kUnknown || !foundParts) {
-        LOG(WARNING) << mId << " has unknown partition table; trying entire device";
+    for (dev_t partDev : sysfsParts) {
+        if (createdPartDevs.insert(partDev).second) {
+            foundParts = true;
+            createPublicVolume(partDev);
+        }
+    }
 
+    if (!foundParts || mVolumes.empty()) {
         std::string fsType;
         std::string unused;
-        if (ReadMetadataUntrusted(mDevPath, fsType, unused, unused) == OK) {
-            createPublicVolume(mDevice);
+        if (ReadMetadataUntrusted(mDevPath, fsType, unused, unused) == OK && !fsType.empty()) {
+            LOG(INFO) << mId << " detected whole-disk filesystem: " << fsType;
+            createPublicVolume(mDevice, fsType);
         } else {
-            LOG(WARNING) << mId << " failed to identify, giving up";
+            LOG(WARNING) << mId << " failed to identify whole-disk filesystem";
         }
     }
 
@@ -383,7 +431,6 @@ status_t Disk::unmountAll() {
 }
 
 int Disk::getMaxMinors() {
-    // Figure out maximum partition devices supported
     unsigned int majorId = major(mDevice);
     switch (majorId) {
         case kMajorBlockLoop: {
@@ -410,14 +457,12 @@ int Disk::getMaxMinors() {
         case kMajorBlockScsiN:
         case kMajorBlockScsiO:
         case kMajorBlockScsiP: {
-            // Per Documentation/devices.txt this is static
             return 15;
         }
         case kMajorBlockCdrom: {
             return 0;
         }
         case kMajorBlockMmc: {
-            // Per Documentation/devices.txt this is dynamic
             std::string tmp;
             if (!ReadFileToString(kSysfsMmcMaxMinors, &tmp) &&
                 !ReadFileToString(kSysfsMmcMaxMinorsDeprecated, &tmp)) {
@@ -428,15 +473,11 @@ int Disk::getMaxMinors() {
         }
         default: {
             if (isVirtioBlkDevice(majorId)) {
-                // drivers/block/virtio_blk.c has "#define PART_BITS 4", so max is
-                // 2^4 - 1 = 15
                 return 15;
             }
+            return 0;
         }
     }
-
-    LOG(ERROR) << "Unsupported block major type " << majorId;
-    return -ENOTSUP;
 }
 
 }  // namespace volmgr

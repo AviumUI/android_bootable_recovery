@@ -25,6 +25,7 @@
 #include <list>
 #include <mutex>
 #include <string>
+#include <vector>
 
 struct selabel_handle;
 class NetlinkManager;
@@ -49,7 +50,9 @@ class VolumeInfo {
     std::string mId;
     std::string mLabel;
     std::string mPath;
+    std::string mFsType;
     bool        mMountable;
+    bool        mMounted;
 };
 
 class VolumeManager {
@@ -107,6 +110,7 @@ class VolumeManager {
     void getVolumeInfo(std::vector<VolumeInfo>& info);
     bool hasUsbVolumes();
     void getUsbVolumeInfo(std::vector<VolumeInfo>& info);
+    void rescanUsbVolumes(void);
 
     VolumeBase* findVolume(const std::string& id);
 
@@ -125,6 +129,8 @@ class VolumeManager {
     void notifyEvent(int code, const std::vector<std::string>& argv);
 
   private:
+    int scanUsbBlockDevicesLocked();
+
     VolumeWatcher* mWatcher;
     NetlinkManager* mNetlinkManager;
     std::mutex mLock;

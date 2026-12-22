@@ -19,11 +19,13 @@
 #include <volume_manager/ResponseCode.h>
 #include <volume_manager/VolumeManager.h>
 #include "Utils.h"
+#include "fs/Erofs.h"
 #include "fs/Exfat.h"
 #include "fs/Ext4.h"
 #include "fs/F2fs.h"
 #include "fs/Iso9660.h"
 #include "fs/Ntfs.h"
+#include "fs/Squashfs.h"
 #include "fs/Vfat.h"
 
 #include <android-base/logging.h>
@@ -31,6 +33,7 @@
 #include <cutils/fs.h>
 #include <private/android_filesystem_config.h>
 
+#include <algorithm>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/mount.h>
@@ -38,6 +41,7 @@
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 using android::base::StringPrintf;
 
@@ -56,14 +60,23 @@ PublicVolume::PublicVolume(dev_t device, const std::string& nickname,
 PublicVolume::~PublicVolume() {}
 
 status_t PublicVolume::readMetadata() {
+    std::string detectedType;
+    std::string detectedUuid;
     std::string label;
-    status_t res = ReadMetadataUntrusted(mDevPath, mFsType, mFsUuid, label);
+    status_t res = ReadMetadataUntrusted(mDevPath, detectedType, detectedUuid, label);
+    if (!detectedType.empty()) {
+        mFsType = detectedType;
+    }
+    if (!detectedUuid.empty()) {
+        mFsUuid = detectedUuid;
+    }
     if (!label.empty()) {
         setPartLabel(label);
-        // iso9660 has no UUID, we use label as UUID
-        if ((mFsType == "iso9660" || mFsType == "udf") && mFsUuid.empty() && !label.empty()) {
-            std::replace(label.begin(), label.end(), ' ', '_');
-            mFsUuid = label;
+        if ((mFsType == "iso9660" || mFsType == "udf") && mFsUuid.empty()) {
+            std::string safeLabel = label;
+            std::replace(safeLabel.begin(), safeLabel.end(), ' ', '_');
+            std::replace(safeLabel.begin(), safeLabel.end(), '/', '_');
+            mFsUuid = safeLabel;
         }
     }
     VolumeManager::Instance()->notifyEvent(ResponseCode::VolumeFsTypeChanged, mFsType);
@@ -78,10 +91,14 @@ status_t PublicVolume::doCreate() {
     }
     readMetadata();
 
-    // Use UUID as stable name, if available
     std::string stableName = getId();
     if (!mFsUuid.empty()) {
-        stableName = mFsUuid;
+        std::string safeUuid = mFsUuid;
+        std::replace(safeUuid.begin(), safeUuid.end(), '/', '_');
+        std::replace(safeUuid.begin(), safeUuid.end(), ' ', '_');
+        if (!safeUuid.empty() && safeUuid != "." && safeUuid != "..") {
+            stableName = safeUuid;
+        }
     }
     setPath(StringPrintf("/storage/%s", stableName.c_str()));
 
@@ -93,23 +110,34 @@ status_t PublicVolume::doDestroy() {
 }
 
 status_t PublicVolume::doMount() {
-    if (!IsFilesystemSupported(mFsType)) {
-        LOG(ERROR) << getId() << " unsupported filesystem " << mFsType;
+    if (mFsType.empty()) {
+        readMetadata();
+    }
+    if (mFsType.empty() || !IsFilesystemSupported(mFsType)) {
+        LOG(ERROR) << getId() << " unsupported filesystem '" << mFsType << "'";
         return -EIO;
     }
 
     if (fs_prepare_dir(getPath().c_str(), 0700, AID_ROOT, AID_ROOT)) {
-        PLOG(ERROR) << getId() << " failed to create mount points";
+        PLOG(ERROR) << getId() << " failed to create mount point " << getPath();
         return -errno;
     }
 
     int ret = 0;
     if (mFsType == "exfat") {
         ret = exfat::Mount(mDevPath, getPath(), AID_MEDIA_RW, AID_MEDIA_RW, 0007);
-    } else if (mFsType == "ext4") {
+    } else if (mFsType == "ext4" || mFsType == "ext3" || mFsType == "ext2") {
         ret = ext4::Mount(mDevPath, getPath(), false, false, true, mMntOpts, false, true);
+        if (ret != 0 && mFsType != "ext4" && IsKernelFilesystemSupported(mFsType)) {
+            unsigned long flags = MS_NOATIME | MS_NODEV | MS_NOSUID | MS_RDONLY;
+            ret = ::mount(mDevPath.c_str(), getPath().c_str(), mFsType.c_str(), flags, nullptr);
+        }
     } else if (mFsType == "f2fs") {
         ret = f2fs::Mount(mDevPath, getPath(), mMntOpts, false, true);
+    } else if (mFsType == "erofs") {
+        ret = erofs::Mount(mDevPath, getPath());
+    } else if (mFsType == "squashfs") {
+        ret = squashfs::Mount(mDevPath, getPath());
     } else if (mFsType == "iso9660" || mFsType == "udf") {
         ret = iso9660::Mount(mDevPath, getPath(), AID_MEDIA_RW, AID_MEDIA_RW);
     } else if (mFsType == "ntfs") {
@@ -117,12 +145,24 @@ status_t PublicVolume::doMount() {
             ntfs::Mount(mDevPath, getPath(), false, false, false, AID_MEDIA_RW, AID_MEDIA_RW, 0007);
     } else if (mFsType == "vfat") {
         ret = vfat::Mount(mDevPath, getPath(), false, false, false, AID_MEDIA_RW, AID_MEDIA_RW,
-                          0007, true);
+                          0007, false);
+    } else if (mFsType == "btrfs") {
+        unsigned long flags = MS_NODEV | MS_NOSUID | MS_NOATIME | MS_NOEXEC;
+        ret = ::mount(mDevPath.c_str(), getPath().c_str(), "btrfs", flags, nullptr);
+        if (ret != 0) {
+            ret = ::mount(mDevPath.c_str(), getPath().c_str(), "btrfs", flags | MS_RDONLY, nullptr);
+        }
     } else {
-        ret = ::mount(mDevPath.c_str(), getPath().c_str(), mFsType.c_str(), 0, nullptr);
+        unsigned long flags = MS_NODEV | MS_NOSUID | MS_NOATIME | MS_NOEXEC;
+        ret = ::mount(mDevPath.c_str(), getPath().c_str(), mFsType.c_str(), flags, nullptr);
+        if (ret != 0) {
+            ret = ::mount(mDevPath.c_str(), getPath().c_str(), mFsType.c_str(), flags | MS_RDONLY,
+                          nullptr);
+        }
     }
-    if (ret) {
-        PLOG(ERROR) << getId() << " failed to mount " << mDevPath;
+    if (ret != 0) {
+        PLOG(ERROR) << getId() << " failed to mount " << mDevPath << " (" << mFsType << ")";
+        rmdir(getPath().c_str());
         return -EIO;
     }
 
@@ -130,11 +170,11 @@ status_t PublicVolume::doMount() {
 }
 
 status_t PublicVolume::doUnmount(bool detach /* = false */) {
-    ForceUnmount(getPath(), detach);
-
-    rmdir(getPath().c_str());
-
-    return OK;
+    status_t res = ForceUnmount(getPath(), detach);
+    if (rmdir(getPath().c_str()) != 0 && errno != ENOENT) {
+        PLOG(WARNING) << getId() << " failed to remove mount dir " << getPath();
+    }
+    return res;
 }
 
 }  // namespace volmgr

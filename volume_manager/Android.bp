@@ -28,11 +28,13 @@ cc_library_shared {
         "Utils.cpp",
         "VolumeBase.cpp",
         "VolumeManager.cpp",
+        "fs/Erofs.cpp",
         "fs/Exfat.cpp",
         "fs/Ext4.cpp",
         "fs/F2fs.cpp",
         "fs/Iso9660.cpp",
         "fs/Ntfs.cpp",
+        "fs/Squashfs.cpp",
         "fs/Vfat.cpp",
     ],
     cflags: [

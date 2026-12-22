@@ -15,38 +15,19 @@
  * limitations under the License.
  */
 
-#include <dirent.h>
 #include <errno.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-#include <string>
-#include <vector>
-
-#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/wait.h>
+#include <unistd.h>
 
-#include <linux/kdev_t.h>
+#include <string>
 
 #define LOG_TAG "Vold"
 #include <android-base/logging.h>
-#include <android-base/properties.h>
-#include <android-base/stringprintf.h>
-#include <cutils/log.h>
-#include <cutils/properties.h>
-#include <logwrap/logwrap.h>
 #include <private/android_filesystem_config.h>
-#include <selinux/selinux.h>
 
 #include "Ext4.h"
 #include "Utils.h"
-
-using android::base::StringPrintf;
 
 namespace android {
 namespace volmgr {
@@ -54,42 +35,43 @@ namespace ext4 {
 
 status_t Mount(const std::string& source, const std::string& target, bool ro, bool remount,
                bool executable, const std::string& opts /* = "" */, bool trusted, bool portable) {
-    int rc;
-    unsigned long flags;
-
     std::string data(opts);
-
     if (portable) {
         if (!data.empty()) {
             data += ",";
         }
         data += "context=u:object_r:sdcard_posix:s0";
     }
+
     const char* c_source = source.c_str();
     const char* c_target = target.c_str();
-    const char* c_data = data.c_str();
 
-    flags = MS_NOATIME | MS_NODEV | MS_NOSUID;
-
-    // Only use MS_DIRSYNC if we're not mounting adopted storage
+    unsigned long flags = MS_NOATIME | MS_NODEV | MS_NOSUID;
     if (!trusted) {
         flags |= MS_DIRSYNC;
     }
-
     flags |= (executable ? 0 : MS_NOEXEC);
     flags |= (ro ? MS_RDONLY : 0);
     flags |= (remount ? MS_REMOUNT : 0);
 
-    rc = mount(c_source, c_target, "ext4", flags, c_data);
-    if (portable && rc == 0) {
+    int rc = mount(c_source, c_target, "ext4", flags, data.empty() ? nullptr : data.c_str());
+    if (rc != 0 && portable) {
+        // Retry without SELinux context override if kernel/policy rejects it.
+        rc = mount(c_source, c_target, "ext4", flags, opts.empty() ? nullptr : opts.c_str());
+    }
+    if (portable && rc == 0 && !(flags & MS_RDONLY)) {
         chown(c_target, AID_MEDIA_RW, AID_MEDIA_RW);
         chmod(c_target, 0775);
     }
 
-    if (rc && errno == EROFS) {
-        SLOGE("%s appears to be a read only filesystem - retrying mount RO", c_source);
-        flags |= MS_RDONLY;
-        rc = mount(c_source, c_target, "ext4", flags, c_data);
+    if (rc != 0 && !(flags & MS_RDONLY)) {
+        PLOG(WARNING) << "ext4 RW mount failed for " << source << "; retrying read-only";
+        unsigned long roFlags = flags | MS_RDONLY;
+        std::string roOpts = opts.empty() ? "noload" : (opts + ",noload");
+        rc = mount(c_source, c_target, "ext4", roFlags, roOpts.c_str());
+        if (rc != 0) {
+            rc = mount(c_source, c_target, "ext4", roFlags, nullptr);
+        }
     }
 
     return rc;

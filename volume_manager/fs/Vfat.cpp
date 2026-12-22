@@ -15,33 +15,20 @@
  * limitations under the License.
  */
 
-#include <dirent.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-
-#include <linux/fs.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/wait.h>
+#include <unistd.h>
 
-#include <linux/kdev_t.h>
+#include <string>
 
 #define LOG_TAG "Vold"
 
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
-#include <cutils/log.h>
-#include <cutils/properties.h>
-#include <selinux/selinux.h>
-
-#include <logwrap/logwrap.h>
 
 #include "Utils.h"
 #include "Vfat.h"
@@ -54,43 +41,42 @@ namespace vfat {
 
 status_t Mount(const std::string& source, const std::string& target, bool ro, bool remount,
                bool executable, int ownerUid, int ownerGid, int permMask, bool createLost) {
-    int rc;
-    unsigned long flags;
-    char mountData[255];
-
     const char* c_source = source.c_str();
     const char* c_target = target.c_str();
 
-    flags = MS_NODEV | MS_NOSUID | MS_DIRSYNC | MS_NOATIME;
-
+    unsigned long flags = MS_NODEV | MS_NOSUID | MS_DIRSYNC | MS_NOATIME;
     flags |= (executable ? 0 : MS_NOEXEC);
     flags |= (ro ? MS_RDONLY : 0);
     flags |= (remount ? MS_REMOUNT : 0);
 
-    snprintf(mountData, sizeof(mountData), "utf8,uid=%d,gid=%d,fmask=%o,dmask=%o,shortname=mixed",
-             ownerUid, ownerGid, permMask, permMask);
+    std::string mountData =
+        StringPrintf("utf8,uid=%d,gid=%d,fmask=%o,dmask=%o,shortname=mixed", ownerUid, ownerGid,
+                     permMask, permMask);
 
-    rc = mount(c_source, c_target, "vfat", flags, mountData);
+    int rc = mount(c_source, c_target, "vfat", flags, mountData.c_str());
+    bool mountedRo = (flags & MS_RDONLY) != 0;
 
-    if (rc && errno == EROFS) {
-        SLOGE("%s appears to be a read only filesystem - retrying mount RO", c_source);
+    if (rc != 0 && !mountedRo) {
+        PLOG(WARNING) << "vfat RW mount failed for " << source << "; retrying read-only";
         flags |= MS_RDONLY;
-        rc = mount(c_source, c_target, "vfat", flags, mountData);
+        mountedRo = true;
+        rc = mount(c_source, c_target, "vfat", flags, mountData.c_str());
+    }
+    if (rc != 0) {
+        // Fallback without utf8 option if kernel NLS UTF-8 table is absent.
+        std::string fallbackData =
+            StringPrintf("uid=%d,gid=%d,fmask=%o,dmask=%o,shortname=mixed", ownerUid, ownerGid,
+                         permMask, permMask);
+        rc = mount(c_source, c_target, "vfat", flags, fallbackData.c_str());
     }
 
-    if (rc == 0 && createLost) {
-        char* lost_path;
-        asprintf(&lost_path, "%s/LOST.DIR", c_target);
-        if (access(lost_path, F_OK)) {
-            /*
-             * Create a LOST.DIR in the root so we have somewhere to put
-             * lost cluster chains (fsck_msdos doesn't currently do this)
-             */
-            if (mkdir(lost_path, 0755)) {
-                SLOGE("Unable to create LOST.DIR (%s)", strerror(errno));
+    if (rc == 0 && createLost && !mountedRo) {
+        std::string lostPath = target + "/LOST.DIR";
+        if (access(lostPath.c_str(), F_OK) != 0) {
+            if (mkdir(lostPath.c_str(), 0755) != 0 && errno != EEXIST) {
+                PLOG(WARNING) << "Unable to create " << lostPath;
             }
         }
-        free(lost_path);
     }
 
     return rc;

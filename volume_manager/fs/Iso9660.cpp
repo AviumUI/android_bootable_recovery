@@ -34,18 +34,24 @@ bool IsUdfSupported() {
 }
 
 status_t Mount(const std::string& source, const std::string& target,
-        int ownerUid, int ownerGid ) {
-    int mountFlags = MS_NODEV | MS_NOEXEC | MS_NOSUID | MS_RDONLY;
+        int ownerUid, int ownerGid) {
+    unsigned long mountFlags = MS_NODEV | MS_NOEXEC | MS_NOSUID | MS_RDONLY;
     auto mountData = android::base::StringPrintf("uid=%d,gid=%d", ownerUid, ownerGid);
     if (mount(source.c_str(), target.c_str(), "iso9660", mountFlags, mountData.c_str()) == 0) {
-        return 0;
+        return OK;
+    }
+    if (mount(source.c_str(), target.c_str(), "iso9660", mountFlags, nullptr) == 0) {
+        return OK;
     }
     if (mount(source.c_str(), target.c_str(), "udf", mountFlags, mountData.c_str()) == 0) {
-        return 0;
+        return OK;
     }
-    return -1;
+    if (mount(source.c_str(), target.c_str(), "udf", mountFlags, nullptr) == 0) {
+        return OK;
+    }
+    return -EIO;
 }
 
 }  // namespace iso9660
-}  // namespace vold
+}  // namespace volmgr
 }  // namespace android

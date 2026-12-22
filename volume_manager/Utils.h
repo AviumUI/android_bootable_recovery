@@ -60,6 +60,9 @@ status_t KillProcessesUsingPath(const std::string& path);
 /* Creates bind mount from source to target */
 status_t BindMount(const std::string& source, const std::string& target);
 
+/* Direct superblock filesystem probing (blockd-style fallback for blkid) */
+std::string DetectFsTypeFromSuperblock(const std::string& path);
+
 /* Reads filesystem metadata from device at path */
 status_t ReadMetadata(const std::string& path, std::string& fsType, std::string& fsUuid,
                       std::string& fsLabel);
@@ -72,6 +75,10 @@ status_t ReadMetadataUntrusted(const std::string& path, std::string& fsType, std
 status_t ForkExecvp(const std::vector<std::string>& args);
 status_t ForkExecvp(const std::vector<std::string>& args, char* context);
 
+/* Checks /proc/filesystems for an exact kernel filesystem driver name */
+bool IsKernelFilesystemSupported(const std::string& fsType);
+
+/* Checks whether a filesystem can be mounted via kernel driver or FUSE helper */
 bool IsFilesystemSupported(const std::string& fsType);
 
 /* Wipes contents of block device at given path */
