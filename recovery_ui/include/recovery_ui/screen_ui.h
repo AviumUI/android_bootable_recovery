@@ -325,6 +325,8 @@ class ScreenRecoveryUI : public RecoveryUI, public DrawInterface {
   size_t ShowMenu(const std::vector<std::string>& headers, const std::vector<std::string>& items,
                   size_t initial_selection, bool menu_only,
                   const std::function<int(int, bool)>& key_handler, bool refreshable) override;
+  bool ShowPasswordInput(const std::string& title, const std::string& prompt,
+                         std::string* out_password) override;
   void SetTitle(const std::vector<std::string>& lines) override;
 
   void KeyLongPress(int) override;

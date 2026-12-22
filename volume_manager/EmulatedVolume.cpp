@@ -41,7 +41,6 @@ namespace android {
 namespace volmgr {
 
 static const std::string kStagingPath = "/mnt/staging/emulated";
-static const std::string kFbeKeyVersion = kStagingPath + "/unencrypted/key/version";
 
 EmulatedVolume::EmulatedVolume(FstabEntry* rec, const std::string& subdir)
     : VolumeBase(Type::kEmulated),
@@ -95,13 +94,9 @@ status_t EmulatedVolume::doUnmount(bool detach /* = false */) {
 }
 
 bool EmulatedVolume::detectMountable() {
-    bool mountable = false;
-    if (doMount() == OK) {
-        // Check if FBE encrypted
-        mountable = access(kFbeKeyVersion.c_str(), F_OK) != 0;
-        doUnmount();
-    }
-    return mountable;
+    // Do NOT touch or mount /data at recovery startup. Internal storage (/sdcard)
+    // is mounted and decrypted strictly on demand when explicitly selected by the user.
+    return false;
 }
 
 }  // namespace volmgr

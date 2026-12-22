@@ -2177,6 +2177,374 @@ size_t ScreenRecoveryUI::ShowMenu(const std::vector<std::string>& headers,
   return ShowMenu(std::move(menu), menu_only, key_handler, refreshable);
 }
 
+bool ScreenRecoveryUI::ShowPasswordInput(const std::string& title, const std::string& prompt,
+                                         std::string* out_password) {
+  if (out_password == nullptr) return false;
+  FlushKeys();
+  if (IsKeyInterrupted()) return false;
+
+  enum class KbMode { kPin, kLower, kUpper, kSymbol };
+  struct KeyCell {
+    std::string label;
+    std::string value;  // Non-empty for character input, empty for special actions
+    int action = 0;     // 0=char, 1=del, 2=mode_abc, 3=mode_123, 4=shift, 5=sym, 6=show, 7=cancel, 8=ok
+    int weight = 1;
+    Rect rect{ 0, 0, 0, 0 };
+  };
+
+  auto build_rows = [](KbMode mode, bool show_plain) -> std::vector<std::vector<KeyCell>> {
+    std::vector<std::vector<KeyCell>> rows;
+    if (mode == KbMode::kPin) {
+      rows = {
+        { { "1", "1", 0, 1 }, { "2", "2", 0, 1 }, { "3", "3", 0, 1 } },
+        { { "4", "4", 0, 1 }, { "5", "5", 0, 1 }, { "6", "6", 0, 1 } },
+        { { "7", "7", 0, 1 }, { "8", "8", 0, 1 }, { "9", "9", 0, 1 } },
+        { { "ABC", "", 2, 1 }, { "0", "0", 0, 1 }, { "DEL", "", 1, 1 } },
+        { { show_plain ? "HIDE" : "SHOW", "", 6, 1 }, { "CANCEL", "", 7, 1 }, { "OK", "", 8, 1 } },
+      };
+      return rows;
+    }
+
+    auto make_char_row = [](const char* chars) {
+      std::vector<KeyCell> row;
+      for (const char* p = chars; *p != '\0'; ++p) {
+        std::string s(1, *p);
+        row.push_back({ s, s, 0, 1 });
+      }
+      return row;
+    };
+
+    rows.push_back(make_char_row("1234567890"));
+    if (mode == KbMode::kLower) {
+      rows.push_back(make_char_row("qwertyuiop"));
+      rows.push_back(make_char_row("asdfghjkl"));
+      std::vector<KeyCell> r3 = { { "SHF", "", 4, 2 } };
+      auto mid = make_char_row("zxcvbnm");
+      r3.insert(r3.end(), mid.begin(), mid.end());
+      r3.push_back({ "DEL", "", 1, 2 });
+      rows.push_back(std::move(r3));
+    } else if (mode == KbMode::kUpper) {
+      rows.push_back(make_char_row("QWERTYUIOP"));
+      rows.push_back(make_char_row("ASDFGHJKL"));
+      std::vector<KeyCell> r3 = { { "SYM", "", 5, 2 } };
+      auto mid = make_char_row("ZXCVBNM");
+      r3.insert(r3.end(), mid.begin(), mid.end());
+      r3.push_back({ "DEL", "", 1, 2 });
+      rows.push_back(std::move(r3));
+    } else {
+      rows.push_back(make_char_row("!@#$%^&*()"));
+      rows.push_back(make_char_row("-_=+[]{};"));
+      std::vector<KeyCell> r3 = { { "abc", "", 2, 2 } };
+      auto mid = make_char_row(":',.<>/?");
+      r3.insert(r3.end(), mid.begin(), mid.end());
+      r3.push_back({ "DEL", "", 1, 2 });
+      rows.push_back(std::move(r3));
+    }
+    rows.push_back({
+        { "123", "", 3, 2 },
+        { "SPC", " ", 0, 2 },
+        { show_plain ? "HIDE" : "SHOW", "", 6, 2 },
+        { "CANCEL", "", 7, 2 },
+        { "OK", "", 8, 2 },
+    });
+    return rows;
+  };
+
+  KbMode mode = KbMode::kPin;
+  bool show_plain = false;
+  std::string buffer;
+  size_t selected_flat = 0;
+
+  auto wipe_buffer = [&]() {
+    if (!buffer.empty()) {
+      memset_explicit(buffer.data(), 0, buffer.size());
+      buffer.clear();
+    }
+  };
+
+  std::vector<std::vector<KeyCell>> rows = build_rows(mode, show_plain);
+
+  auto count_cells = [&]() -> size_t {
+    size_t n = 0;
+    for (const auto& r : rows) n += r.size();
+    return n;
+  };
+
+  auto draw_keyboard = [&]() {
+    std::lock_guard<std::mutex> lg(updateMutex);
+    pagesIdentical = false;
+    if (theme_ == Theme::LIGHT) {
+      gr_color(kLightBgR, kLightBgG, kLightBgB, 255);
+    } else {
+      gr_color(0, 0, 0, 255);
+    }
+    gr_clear();
+
+    const int sw = ScreenWidth();
+    const int sh = ScreenHeight();
+    const int x_margin = margin_width_ + kMenuIndent;
+    int y = margin_height_ + MenuItemPadding();
+
+    // Title & prompt
+    SetColor(UIElement::HEADER);
+    y += DrawTextLine(x_margin, y, title, true);
+    y += std::max(4, char_height_ / 2);
+
+    SetColor(UIElement::INFO);
+    y += DrawWrappedTextLines(x_margin, y, { prompt });
+    y += std::max(8, MenuItemPadding() / 2);
+
+    // Input field box
+    const int field_left = x_margin;
+    const int field_right = sw - x_margin;
+    const int field_height = std::max(MenuCharHeight() + 2 * MenuItemPadding(), char_height_ * 3);
+    const int field_top = y;
+    const int field_bottom = field_top + field_height;
+    SetColor(UIElement::MENU_BG);
+    DrawRoundedRect(*this, field_left, field_top, field_right, field_bottom, 12, 12);
+
+    std::string display;
+    if (buffer.empty()) {
+      display = "(empty)";
+    } else if (show_plain) {
+      display = buffer;
+    } else {
+      display.assign(buffer.size(), '*');
+    }
+    const int max_chars =
+        std::max(1, (field_right - field_left - 2 * kMenuIndent) / std::max(1, MenuCharWidth()));
+    if (static_cast<int>(display.size()) > max_chars) {
+      display = display.substr(display.size() - max_chars);
+    }
+    SetColor(UIElement::MENU);
+    const int field_text_y = field_top + (field_height - MenuCharHeight()) / 2;
+    gr_text(gr_menu_font(), field_left + kMenuIndent, field_text_y, display.c_str(), false);
+
+    y = field_bottom + std::max(12, MenuItemPadding());
+
+    // Keyboard grid
+    const int avail_h = std::max(160, sh - y - margin_height_ - char_height_ * 3);
+    const int num_rows = static_cast<int>(rows.size());
+    const int gap = std::max(4, char_height_ / 3);
+    const int row_h = std::max(char_height_ * 2 + 8, (avail_h - gap * (num_rows - 1)) / num_rows);
+    const int key_h = std::min(row_h, std::max(MenuItemHeight(), char_height_ * 4));
+    const int total_w = sw - 2 * x_margin;
+
+    size_t flat_idx = 0;
+    for (int r = 0; r < num_rows; ++r) {
+      int total_weight = 0;
+      for (const auto& cell : rows[r]) total_weight += cell.weight;
+      int row_top = y + r * (key_h + gap);
+      int row_bottom = row_top + key_h;
+      int usable_w = total_w - gap * (static_cast<int>(rows[r].size()) - 1);
+      int cur_x = x_margin;
+
+      for (size_t c = 0; c < rows[r].size(); ++c) {
+        auto& cell = rows[r][c];
+        int cw = (c + 1 == rows[r].size()) ? (x_margin + total_w - cur_x)
+                                           : (usable_w * cell.weight) / std::max(1, total_weight);
+        cell.rect = { cur_x, row_top, cur_x + cw, row_bottom };
+
+        bool is_sel = (flat_idx == selected_flat);
+        SetColor(is_sel ? UIElement::MENU_SEL_BG : UIElement::MENU_BG);
+        DrawRoundedRect(*this, cell.rect.left, cell.rect.top, cell.rect.right, cell.rect.bottom, 8,
+                        8);
+
+        SetColor(is_sel ? UIElement::MENU_SEL_FG : UIElement::MENU);
+        const GRFont* font = (rows[r].size() > 6) ? gr_sys_font() : gr_menu_font();
+        int f_cw = (rows[r].size() > 6) ? char_width_ : MenuCharWidth();
+        int f_ch = (rows[r].size() > 6) ? char_height_ : MenuCharHeight();
+        int text_w = static_cast<int>(cell.label.size()) * f_cw;
+        int tx = cell.rect.left + std::max(2, (cw - text_w) / 2);
+        int ty = cell.rect.top + std::max(2, (key_h - f_ch) / 2);
+        gr_text(font, tx, ty, cell.label.c_str(), false);
+
+        cur_x += cw + gap;
+        flat_idx++;
+      }
+    }
+
+    // Hint line at bottom
+    SetColor(UIElement::INFO);
+    int hint_y = sh - margin_height_ - char_height_ - 8;
+    if (hint_y > y + num_rows * (key_h + gap)) {
+      DrawTextLine(x_margin, hint_y, "Tap keys or use Vol+/Vol- to move, Power to press.", false);
+    }
+
+    gr_flip();
+  };
+
+  auto map_touch_point = [&](const Point& p) -> Point {
+    Point point;
+    const auto scaleX = static_cast<double>(p.x()) / ScreenWidth();
+    const auto scaleY = static_cast<double>(p.y()) / ScreenHeight();
+    switch (gr_touch_rotation()) {
+      case GRRotation::NONE:
+        point.x(ScreenWidth() * scaleX);
+        point.y(ScreenHeight() * scaleY);
+        break;
+      case GRRotation::RIGHT:
+        point.x(ScreenWidth() * scaleY);
+        point.y(ScreenHeight() - (ScreenHeight() * scaleX));
+        break;
+      case GRRotation::DOWN:
+        point.x(ScreenWidth() - (ScreenWidth() * scaleX));
+        point.y(ScreenHeight() - (ScreenHeight() * scaleY));
+        break;
+      case GRRotation::LEFT:
+        point.x(ScreenWidth() - (ScreenWidth() * scaleY));
+        point.y(ScreenHeight() * scaleX);
+        break;
+    }
+    point.x(point.x() - gr_overscan_offset_x());
+    point.y(point.y() - gr_overscan_offset_y());
+    return point;
+  };
+
+  auto activate_cell = [&](const KeyCell& cell, bool* done, bool* accepted) {
+    constexpr size_t kMaxPasswordLen = 128;
+    switch (cell.action) {
+      case 0:
+        if (buffer.size() < kMaxPasswordLen) {
+          buffer.append(cell.value);
+        }
+        break;
+      case 1:
+        if (!buffer.empty()) {
+          buffer.back() = '\0';
+          buffer.pop_back();
+        }
+        break;
+      case 2:
+        mode = KbMode::kLower;
+        rows = build_rows(mode, show_plain);
+        selected_flat = std::min(selected_flat, count_cells() - 1);
+        break;
+      case 3:
+        mode = KbMode::kPin;
+        rows = build_rows(mode, show_plain);
+        selected_flat = std::min(selected_flat, count_cells() - 1);
+        break;
+      case 4:
+        mode = KbMode::kUpper;
+        rows = build_rows(mode, show_plain);
+        selected_flat = std::min(selected_flat, count_cells() - 1);
+        break;
+      case 5:
+        mode = KbMode::kSymbol;
+        rows = build_rows(mode, show_plain);
+        selected_flat = std::min(selected_flat, count_cells() - 1);
+        break;
+      case 6:
+        show_plain = !show_plain;
+        rows = build_rows(mode, show_plain);
+        break;
+      case 7:
+        *done = true;
+        *accepted = false;
+        break;
+      case 8:
+        *done = true;
+        *accepted = true;
+        break;
+    }
+  };
+
+  draw_keyboard();
+  bool done = false;
+  bool accepted = false;
+  while (!done) {
+    InputEvent evt = WaitInputEvent();
+    if (evt.type() == EventType::EXTRA) {
+      if (evt.key() == static_cast<int>(KeyError::INTERRUPTED)) {
+        done = true;
+        accepted = false;
+        break;
+      }
+      continue;
+    }
+
+    if (evt.type() == EventType::TOUCH) {
+      Point tp = map_touch_point(evt.pos());
+      size_t flat_idx = 0;
+      bool hit = false;
+      for (const auto& row : rows) {
+        for (const auto& cell : row) {
+          if (tp.x() >= cell.rect.left && tp.x() <= cell.rect.right &&
+              tp.y() >= cell.rect.top && tp.y() <= cell.rect.bottom) {
+            selected_flat = flat_idx;
+            activate_cell(cell, &done, &accepted);
+            hit = true;
+            break;
+          }
+          flat_idx++;
+        }
+        if (hit) break;
+      }
+      if (!done && hit) {
+        draw_keyboard();
+      }
+      continue;
+    }
+
+    if (evt.type() == EventType::KEY) {
+      size_t total = count_cells();
+      switch (evt.key()) {
+        case KEY_VOLUMEUP:
+        case KEY_UP:
+        case KEY_LEFT:
+          selected_flat = (selected_flat == 0) ? (total - 1) : (selected_flat - 1);
+          draw_keyboard();
+          break;
+        case KEY_VOLUMEDOWN:
+        case KEY_DOWN:
+        case KEY_RIGHT:
+          selected_flat = (selected_flat + 1) % total;
+          draw_keyboard();
+          break;
+        case KEY_POWER:
+        case KEY_ENTER: {
+          size_t idx = 0;
+          bool invoked = false;
+          for (const auto& row : rows) {
+            for (const auto& cell : row) {
+              if (idx == selected_flat) {
+                activate_cell(cell, &done, &accepted);
+                invoked = true;
+                break;
+              }
+              idx++;
+            }
+            if (invoked) break;
+          }
+          if (!done) draw_keyboard();
+          break;
+        }
+        case KEY_BACKSPACE:
+          if (!buffer.empty()) {
+            buffer.back() = '\0';
+            buffer.pop_back();
+            draw_keyboard();
+          }
+          break;
+        case KEY_BACK:
+        case KEY_ESC:
+          done = true;
+          accepted = false;
+          break;
+      }
+    }
+  }
+
+  if (accepted) {
+    *out_password = std::move(buffer);
+  }
+  wipe_buffer();
+  Redraw();
+  return accepted;
+}
+
+
 size_t ScreenRecoveryUI::ShowPromptWipeDataMenu(const std::vector<std::string>& backup_headers,
                                                 const std::vector<std::string>& backup_items,
                                                 const std::function<int(int, bool)>& key_handler) {
