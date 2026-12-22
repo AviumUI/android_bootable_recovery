@@ -79,6 +79,8 @@ class Device {
     UI_THEME_DARK = 104,
     MOUNT_USB_OTG = 106,
     UNMOUNT_USB_OTG = 107,
+    DECRYPT_DATA = 108,
+    SUPER_MANAGER = 109,
     MENU_BASE = 200,
     MENU_WIPE = 202,
     MENU_ADVANCED = 203,

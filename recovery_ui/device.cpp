@@ -42,6 +42,8 @@ static std::vector<menu_action_t> g_main_actions{
 static std::vector<std::string> g_advanced_header{ "Advanced options" };
 static std::vector<menu_action_t> g_advanced_actions{
   { "Mount/unmount system", Device::MOUNT_SYSTEM },
+  { "Mount/decrypt /data", Device::DECRYPT_DATA },
+  { "Super & logical partitions", Device::SUPER_MANAGER },
   { "Mount USB OTG", Device::MOUNT_USB_OTG },
   { "Unmount USB OTG", Device::UNMOUNT_USB_OTG },
   { "View logs", Device::MENU_LOGS },

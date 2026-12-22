@@ -101,6 +101,8 @@ cc_library_static {
         "//bootable/recovery",
         "//bootable/recovery/install",
         "//bootable/recovery/minadbd",
+        "//bootable/recovery/recovery_decrypt",
+        "//bootable/recovery/recovery_super",
         "//bootable/recovery/tests",
         "//bootable/deprecated-ota:__subpackages__",
     ],

@@ -61,6 +61,8 @@
 #include "otautil/package.h"
 #include "otautil/paths.h"
 #include "otautil/sysutil.h"
+#include "recovery_decrypt/userdata_decrypt.h"
+#include "recovery_super/super_manager.h"
 #include "recovery_ui/screen_ui.h"
 #include "recovery_ui/ui.h"
 #include "recovery_utils/battery_utils.h"
@@ -297,6 +299,31 @@ bool ask_to_cancel_ota(Device* device) {
   return (chosen_item == 1);
 }
 
+static bool ensure_userdata_decrypted(Device* device) {
+  RecoveryUI* ui = device->GetUI();
+  auto prompt_fn = [ui](const std::string& title, const std::string& prompt,
+                        std::string* out_pw) -> bool {
+    return ui->ShowPasswordInput(title, prompt, out_pw);
+  };
+  auto log_fn = [ui](const std::string& msg) { ui->Print("%s\n", msg.c_str()); };
+
+  auto res = android::recovery_decrypt::DecryptAndMountUserdata(prompt_fn, log_fn);
+  using android::recovery_decrypt::DecryptStatus;
+  switch (res.status) {
+    case DecryptStatus::kOk:
+    case DecryptStatus::kAlreadyDecrypted:
+    case DecryptStatus::kUnencrypted:
+      ui->Print("%s\n", res.message.c_str());
+      return true;
+    case DecryptStatus::kCancelled:
+      ui->Print("Decryption cancelled.\n");
+      return false;
+    default:
+      ui->Print("Failed to decrypt /data: %s\n", res.message.c_str());
+      return false;
+  }
+}
+
 static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* reboot_action){
   RecoveryUI* ui = device->GetUI();
   std::vector<std::string> headers{ "Apply update" };
@@ -304,6 +331,7 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
 
   const int item_sideload = 0;
   int item_virtiofs = -1;
+  int item_sdcard = -1;
   int item_root = -1;
   int item_usb = -1;
   unsigned int non_storage_items;
@@ -313,16 +341,30 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
 
   for (;;) {
     items.clear();
+    item_virtiofs = -1;
+    item_sdcard = -1;
+    item_root = -1;
+    item_usb = -1;
+
     items.push_back("Apply from ADB");
 
     if (InitializeVirtiofs()) {
       item_virtiofs = static_cast<int>(items.size());
       items.push_back("Choose from virtiofs");
     }
+
+    // Opt-in internal storage (/sdcard): only triggers /data decryption if user chooses it.
+    item_sdcard = static_cast<int>(items.size());
+    items.push_back(android::recovery_decrypt::IsUserdataDecrypted()
+                        ? "Choose from /sdcard (decrypted)"
+                        : "Choose from /sdcard");
+
     item_root = static_cast<int>(items.size());
     items.push_back("Choose from / (Beta)");
 
-    // If any USB disks are present, provide a top-level "Choose from USB" shortcut
+    // Rescan USB block devices on demand (blockd-style sysfs scan) so pre-plugged
+    // and fstab-less USB drives are always discovered.
+    VolumeManager::Instance()->rescanUsbVolumes();
     std::vector<VolumeInfo> usb_volumes;
     VolumeManager::Instance()->getUsbVolumeInfo(usb_volumes);
     if (!usb_volumes.empty()) {
@@ -334,11 +376,15 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
 
     VolumeManager::Instance()->getVolumeInfo(volumes);
     for (auto vol = volumes.begin(); vol != volumes.end(); /* empty */) {
-      if (!vol->mMountable) {
+      if (!vol->mMountable || vol->mId == "emulated") {
         vol = volumes.erase(vol);
         continue;
       }
-      items.push_back("Choose from " + vol->mLabel);
+      std::string display = "Choose from " + vol->mLabel;
+      if (!vol->mFsType.empty()) {
+        display += " [" + vol->mFsType + "]";
+      }
+      items.push_back(std::move(display));
       ++vol;
     }
 
@@ -360,19 +406,34 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
       status = ApplyFromAdb(device, false /* rescue_mode */, reboot_action);
     } else if (item_virtiofs >= 0 && chosen == item_virtiofs && InitializeVirtiofs()) {
       status = ApplyFromVirtiofs(device);
+    } else if (item_sdcard >= 0 && chosen == item_sdcard) {
+      if (!android::recovery_decrypt::IsUserdataDecrypted()) {
+        if (!ensure_userdata_decrypted(device)) {
+          status = INSTALL_NONE;
+          break;
+        }
+      }
+      status = ApplyFromPath(device, "/data/media/0");
     } else if (item_root >= 0 && chosen == item_root) {
       status = ApplyFromPath(device, "/");
     } else if (item_usb >= 0 && chosen == item_usb) {
-      // Show submenu of USB volumes only
-      std::vector<VolumeInfo> usb_volumes;
-      VolumeManager::Instance()->getUsbVolumeInfo(usb_volumes);
-      if (usb_volumes.empty()) {
-        // Nothing available
+      VolumeManager::Instance()->rescanUsbVolumes();
+      std::vector<VolumeInfo> current_usb_volumes;
+      VolumeManager::Instance()->getUsbVolumeInfo(current_usb_volumes);
+      if (current_usb_volumes.empty()) {
+        ui->Print("No USB storage found.\n");
         status = INSTALL_NONE;
       } else {
         std::vector<std::string> usb_items;
-        for (const auto& uv : usb_volumes) {
-          usb_items.push_back("Choose from " + uv.mLabel);
+        for (const auto& uv : current_usb_volumes) {
+          std::string label = uv.mLabel.empty() ? uv.mId : uv.mLabel;
+          if (!uv.mFsType.empty()) {
+            label += " [" + uv.mFsType + "]";
+          }
+          if (uv.mMounted) {
+            label += " (mounted)";
+          }
+          usb_items.push_back(std::move(label));
         }
         std::vector<std::string> usb_headers{ "Choose USB storage" };
         int usb_chosen = ui->ShowMenu(
@@ -382,8 +443,9 @@ static InstallResult apply_update_menu(Device* device, Device::BuiltinAction* re
           status = INSTALL_NONE;
         } else if (usb_chosen == static_cast<int>(RecoveryUI::KeyError::INTERRUPTED)) {
           return INSTALL_KEY_INTERRUPTED;
-        } else {
-          status = ApplyFromStorage(device, usb_volumes[usb_chosen]);
+        } else if (usb_chosen >= 0 &&
+                   static_cast<size_t>(usb_chosen) < current_usb_volumes.size()) {
+          status = ApplyFromStorage(device, current_usb_volumes[usb_chosen]);
         }
       }
     } else {
@@ -833,10 +895,33 @@ change_menu:
         }
         break;
       }
+      case Device::DECRYPT_DATA: {
+        if (android::recovery_decrypt::IsUserdataDecrypted()) {
+          if (yes_no(device, "/data is already decrypted and mounted.", "Unmount /data?")) {
+            android::recovery_decrypt::UnmountUserdata(
+                [ui](const std::string& msg) { ui->Print("%s\n", msg.c_str()); });
+          }
+        } else {
+          ensure_userdata_decrypted(device);
+        }
+        break;
+      }
+      case Device::SUPER_MANAGER: {
+        android::recovery_super::RunSuperPartitionMenu(device, ui);
+        break;
+      }
       case Device::MOUNT_USB_OTG: {
         int mounted = android::volmgr::VolumeManager::Instance()->mountUsbVolumes();
         if (mounted > 0) {
-          ui->Print("Mounted %d USB OTG volume(s).\n", mounted);
+          ui->Print("Mounted %d USB OTG volume(s):\n", mounted);
+          std::vector<VolumeInfo> usb_vols;
+          android::volmgr::VolumeManager::Instance()->getUsbVolumeInfo(usb_vols);
+          for (const auto& uv : usb_vols) {
+            if (uv.mMounted) {
+              ui->Print("  - %s [%s] -> %s\n", uv.mLabel.c_str(),
+                        uv.mFsType.empty() ? "unknown" : uv.mFsType.c_str(), uv.mPath.c_str());
+            }
+          }
         } else {
           ui->Print("No USB OTG storage found or mount failed.\n");
         }
@@ -1233,6 +1318,10 @@ Device::BuiltinAction start_recovery(Device* device, const std::vector<std::stri
 
   // Save logs and clean up before rebooting or shutting down.
   FinishRecovery(ui);
+
+  if (android::recovery_decrypt::IsUserdataMounted()) {
+    android::recovery_decrypt::UnmountUserdata(nullptr);
+  }
 
   volmgr->unmountAll();
   volmgr->stop();
