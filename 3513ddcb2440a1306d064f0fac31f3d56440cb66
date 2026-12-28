@@ -1,0 +1,55 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d7f9172c_30b131ba",
+        "filename": "recovery_decrypt/crypto_hal_client.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 186,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-28T16:32:15Z",
+      "side": 1,
+      "message": "[Avium 16.2 Audit] AIDL 线协议缺帧：在 KeyParameter.aidl 中 `KeyParameterValue value` 是 parcelable 内的 AIDL union 字段，AIDL 生成的 NDK/Java/Rust 序列化代码（AParcel_writeData -\u003e AParcel_writeParcelable / Parcel.writeTypedObject）在写入 union 的 tag（val_tag）之前必须先写入 int32(1) 非空标记。此处在写入 `tag` 后直接写入 `val_tag` 少了 4 字节，会导致服务端把 `val_tag` 误读为非空标记、把 `int_val` 或 blob 长度（如 128、32）误读为 union 判别码，使 Keystore2 和直连 KeyMint HAL 的所有 DecryptKeyBlob / DecryptLocksettingsAliasKey 调用必然返回 STATUS_BAD_VALUE。修复：在写入 `val_tag` 前先调用 `AParcel_writeInt32(parcel, 1)`。",
+      "revId": "3513ddcb2440a1306d064f0fac31f3d56440cb66",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "c91202dd_ad4043b0",
+        "filename": "recovery_decrypt/crypto_hal_client.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 236,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-28T16:32:15Z",
+      "side": 1,
+      "message": "[Avium 16.2 Audit] AIDL 线协议缺帧：IKeystoreSecurityLevel::createOperation(in KeyDescriptor key, ...) 与 convertStorageKeyToEphemeral(in KeyDescriptor storageKey) 的 KeyDescriptor 参数是 AIDL parcelable，调用方必须先写入 int32(1) 非空标记，再写入 parcelable 长度前缀（start_pos 占位 0）及各字段。当前 WriteKeyDescriptor 直接写入长度占位符，keystore2 反序列化时会把 parcelable 总长度当作非空标记、把 `domain`（2 或 3，小于最小长度 4）当作 parcelable 长度，导致所有 Keystore2 事务全部以 STATUS_BAD_VALUE 失败。修复：在记录 `start_pos` 之前先调用 `AParcel_writeInt32(parcel, 1)`。",
+      "revId": "3513ddcb2440a1306d064f0fac31f3d56440cb66",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "5ad0bc91_8938b479",
+        "filename": "recovery_decrypt/crypto_hal_client.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 592,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-28T16:32:15Z",
+      "side": 1,
+      "message": "[Avium 16.2 Audit] Keystore2 分支的 DecryptKeyBlob 遗漏了 `kTagBlockMode`（kBlockModeGcm）和 `kTagPadding`（kPaddingNone）参数（直连 KeyMint 分支第 651-652 行及 DecryptLocksettingsAliasKey 第 799-800 行均已传入）。对 vold Domain::BLOB 的 AES-GCM 解密操作，Keystore2/KeyMint 要求显式提供 BLOCK_MODE\u003dGCM 与 PADDING\u003dNONE，缺少这两个 tag 会导致 createOperation 返回 INCOMPATIBLE_BLOCK_MODE / INCOMPATIBLE_PADDING_MODE 而解包失败。修复：补齐 kTagBlockMode(GCM) 和 kTagPadding(NONE)。",
+      "revId": "3513ddcb2440a1306d064f0fac31f3d56440cb66",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
