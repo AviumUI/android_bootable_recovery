@@ -183,6 +183,11 @@ struct WireKeyParam {
         st = AParcel_writeInt32(parcel, tag);
         if (st != STATUS_OK) return st;
 
+        // KeyParameterValue is an AIDL union parcelable, so AParcel_writeData writes
+        // a 1-int32 non-null marker before the union discriminator tag.
+        st = AParcel_writeInt32(parcel, 1);
+        if (st != STATUS_OK) return st;
+
         st = AParcel_writeInt32(parcel, val_tag);
         if (st != STATUS_OK) return st;
 
@@ -233,8 +238,13 @@ binder_status_t WriteKeyParamVector(AParcel* parcel, const std::vector<WireKeyPa
 binder_status_t WriteKeyDescriptor(AParcel* parcel, int32_t domain, int64_t nspace,
                                    const std::optional<std::string>& alias,
                                    const std::optional<std::vector<uint8_t>>& blob) {
+    // KeyDescriptor is an AIDL structured parcelable; AParcel_writeData prefixes it with
+    // a 1-int32 non-null marker before the length-prefixed parcelable body.
+    binder_status_t st = AParcel_writeInt32(parcel, 1);
+    if (st != STATUS_OK) return st;
+
     int32_t start_pos = AParcel_getDataPosition(parcel);
-    binder_status_t st = AParcel_writeInt32(parcel, 0);
+    st = AParcel_writeInt32(parcel, 0);
     if (st != STATUS_OK) return st;
 
     st = AParcel_writeInt32(parcel, domain);
@@ -589,6 +599,8 @@ bool CryptoHalClient::DecryptKeyBlob(const std::vector<uint8_t>& key_blob,
 
     if (backend_ == Backend::kKeystore2) {
         std::vector<WireKeyParam> params;
+        params.push_back(WireKeyParam::MakeInt(kTagBlockMode, kValTagBlockMode, kBlockModeGcm));
+        params.push_back(WireKeyParam::MakeInt(kTagPadding, kValTagPaddingMode, kPaddingNone));
         params.push_back(WireKeyParam::MakeInt(kTagMacLength, kValTagInteger, 128));
         params.push_back(WireKeyParam::MakeBlob(kTagApplicationId, app_id));
         params.push_back(WireKeyParam::MakeBlob(kTagNonce, nonce));
